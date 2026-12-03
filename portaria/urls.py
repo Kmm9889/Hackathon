@@ -13,8 +13,18 @@ urlpatterns = [
     path('historico/exportar-csv/', views.exportar_historico_csv, name='exportar_historico_csv'),
     path('painel/', views.painel_administrativo, name='painel_administrativo'),
     path('midia/pessoa/<int:pessoa_id>/foto/', views.foto_pessoa, name='foto_pessoa'),
+    path(
+        'midia/pessoa/<int:pessoa_id>/codigo-barras/',
+        views.barcode_pessoa,
+        name='barcode_pessoa',
+    ),
     path('api/identificar-rosto/', views.api_identificar_rosto, name='api_identificar_rosto'),
     path('api/buscar-pessoa/', views.api_buscar_pessoa, name='api_buscar_pessoa'),
+    path(
+        'api/buscar-codigo-barras/',
+        views.api_buscar_por_codigo_barras,
+        name='api_buscar_codigo_barras',
+    ),
     path('api/pessoa/<int:pessoa_id>/', views.api_detalhe_pessoa, name='api_detalhe_pessoa'),
     path('api/registrar-acesso/', views.api_registrar_acesso, name='api_registrar_acesso'),
     path('api/registrar-visitante/', views.api_registrar_visitante, name='api_registrar_visitante'),

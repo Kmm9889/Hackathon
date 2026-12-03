@@ -13,20 +13,24 @@
     <div class="kpi-label">Com biometria facial ativa</div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-value">{{ stats.acessos_hoje }}</div>
-    <div class="kpi-label">Acessos hoje</div>
+    <div class="kpi-value">{{ stats.entradas_hoje }}</div>
+    <div class="kpi-label">Entradas hoje</div>
   </div>
   <div class="kpi-card">
+    <div class="kpi-value">{{ stats.saidas_hoje }}</div>
+    <div class="kpi-label">Saídas hoje</div>
+  </div>
+  <div class="kpi-card kpi-alert">
     <div class="kpi-value">{{ stats.atrasos_hoje }}</div>
-    <div class="kpi-label">Atrasos registrados hoje</div>
+    <div class="kpi-label">Atrasos hoje</div>
+  </div>
+  <div class="kpi-card kpi-alert">
+    <div class="kpi-value">{{ stats.solicitacoes_pendentes }}</div>
+    <div class="kpi-label">Saídas pendentes</div>
   </div>
   <div class="kpi-card">
     <div class="kpi-value">{{ stats.visitantes_hoje }}</div>
     <div class="kpi-label">Visitantes hoje</div>
-  </div>
-  <div class="kpi-card">
-    <div class="kpi-value">{{ stats.solicitacoes_pendentes }}</div>
-    <div class="kpi-label">Saídas de menores pendentes</div>
   </div>
 </div>
 
@@ -196,6 +200,139 @@
             {% endif %}
           </td>
         </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-title">
+      <span>Criar ou atualizar perfil (grupo)</span>
+      <span class="badge badge-neutral">RBAC</span>
+    </div>
+    <p class="muted" style="margin-top:-0.4rem;">
+      Perfis personalizados controlam permissões no Django Admin. O perfil
+      <strong>Administrador</strong> é o que libera o painel de direção.
+    </p>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="acao_painel" value="criar_grupo" />
+      <div class="field-group">
+        <label for="{{ form_grupo.nome.id_for_label }}">{{ form_grupo.nome.label }}</label>
+        {{ form_grupo.nome }}
+        {% for error in form_grupo.nome.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+      </div>
+      <div class="field-group">
+        <label>Permissões do perfil</label>
+        <div class="perm-check-grid">
+          {{ form_grupo.permissoes }}
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm">Salvar perfil</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-title">
+      <span>Perfis existentes</span>
+      <span class="badge badge-neutral">{{ grupos|length }} grupo(s)</span>
+    </div>
+    <div class="perm-groups">
+      {% for grupo in grupos %}
+      <details class="perm-group">
+        <summary>
+          <strong>{{ grupo.name }}</strong>
+          <span class="badge badge-neutral">{{ grupo.perm_ids|length }} permissão(ões)</span>
+        </summary>
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="acao_painel" value="atualizar_grupo" />
+          <input type="hidden" name="grupo_id" value="{{ grupo.id }}" />
+          <div class="perm-check-grid perm-check-scroll">
+            {% for perm in permissoes_disponiveis %}
+            <label class="perm-item">
+              <input type="checkbox" name="permissoes" value="{{ perm.id }}" {% if perm.id in grupo.perm_ids %}checked{% endif %} />
+              <span>{{ perm.content_type.app_label }} · {{ perm.name }}</span>
+            </label>
+            {% endfor %}
+          </div>
+          <button type="submit" class="btn btn-outline btn-sm">Salvar permissões</button>
+        </form>
+      </details>
+      {% empty %}
+      <p class="muted">Nenhum perfil cadastrado.</p>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">
+    <span>Usuários e perfis de acesso</span>
+    <span class="badge badge-neutral">{{ usuarios|length }} usuário(s)</span>
+  </div>
+  <p class="muted" style="margin-top:-0.4rem;">
+    Marque <strong>Administração</strong> para dar acesso de direção. O último
+    administrador ativo não consegue remover o próprio acesso.
+  </p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Usuário</th>
+          <th>Vínculo</th>
+          <th>Perfis atuais</th>
+          <th>Definir perfis</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in usuarios %}
+        <tr>
+          <td>
+            <strong>{{ u.email|default:u.username }}</strong><br />
+            <small class="muted">{{ u.get_full_name|default:"Sem nome cadastrado" }}</small>
+          </td>
+          <td>
+            {% if u.pessoa %}
+              {{ u.pessoa.nome }}<br />
+              <small class="muted">{{ u.pessoa.get_tipo_display }}{% if u.pessoa.matricula %} • {{ u.pessoa.matricula }}{% endif %}</small>
+            {% else %}
+              <span class="muted">Sem pessoa vinculada</span>
+            {% endif %}
+          </td>
+          <td>
+            {% for g in u.groups.all %}
+              <span class="badge badge-neutral">{{ g.name }}</span>
+            {% empty %}
+              <span class="muted">Sem perfil</span>
+            {% endfor %}
+            {% if u.eh_admin %}<span class="badge badge-ok">Administração</span>{% endif %}
+          </td>
+          <td>
+            <form method="post" class="user-perfil-form">
+              {% csrf_token %}
+              <input type="hidden" name="acao_painel" value="atualizar_usuario_perfis" />
+              <input type="hidden" name="usuario_id" value="{{ u.id }}" />
+              <div class="perm-check-grid perm-check-scroll">
+                {% for g in grupos %}
+                <label class="perm-item">
+                  <input type="checkbox" name="grupos" value="{{ g.id }}" {% if g.id in u.grupo_ids %}checked{% endif %} />
+                  <span>{{ g.name }}</span>
+                </label>
+                {% endfor %}
+                <label class="perm-item perm-admin">
+                  <input type="checkbox" name="eh_admin" value="1" {% if u.eh_admin %}checked{% endif %} />
+                  <span>Administração (direção)</span>
+                </label>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm">Salvar perfis</button>
+            </form>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="4" class="muted">Nenhum usuário cadastrado.</td></tr>
         {% endfor %}
       </tbody>
     </table>

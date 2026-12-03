@@ -5,40 +5,54 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{% block title %}IFNMG Face Access{% endblock %}</title>
+  <link rel="icon" href="{% static 'portaria/ifnmg-logo.svg' %}" />
   <link rel="stylesheet" href="{% static 'portaria/styles.css' %}" />
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="{% url 'portaria:tela_portaria' %}">
-      <span class="brand-dot"></span>
-      <span>IFNMG Face Access • Campus Pirapora</span>
+    <a class="brand" href="{% url 'portaria:inicio' %}">
+      <img src="{% static 'portaria/ifnmg-logo.svg' %}" alt="IFNMG" class="brand-logo" />
+      <span>IFNMG Face Access <small>Campus Pirapora</small></span>
     </a>
 
     {% if user.is_authenticated %}
-    <nav class="nav-links">
+    <nav class="nav-links" aria-label="Navegação principal">
+      {% if eh_porteiro %}
       <a href="{% url 'portaria:tela_portaria' %}" class="{% if request.resolver_match.url_name == 'tela_portaria' %}active{% endif %}">
         Portaria
       </a>
       <a href="{% url 'portaria:historico' %}" class="{% if request.resolver_match.url_name == 'historico' %}active{% endif %}">
-        Histórico & CSV
+        Histórico
       </a>
-      {% if eh_admin or user.is_superuser %}
+      {% endif %}
+      {% if eh_admin %}
       <a href="{% url 'portaria:painel_administrativo' %}" class="{% if request.resolver_match.url_name == 'painel_administrativo' %}active{% endif %}">
-        Painel Admin
+        Painel &amp; Perfis
+      </a>
+      <a href="{% url 'admin:index' %}" class="nav-admin">
+        Administração
       </a>
       {% endif %}
-      {% if user.is_staff %}
-      <a href="{% url 'admin:index' %}">Django Admin</a>
-      {% endif %}
+      <a href="{% url 'portaria:meus_dados' %}" class="{% if request.resolver_match.url_name == 'meus_dados' %}active{% endif %}">
+        Meus Dados
+      </a>
     </nav>
 
     <div class="user-box">
-      <span>Operador: <strong>{{ user.username }}</strong></span>
+      <span class="user-ident">
+        <strong>{{ user.get_full_name|default:user.email|default:user.username }}</strong>
+        <span class="badge badge-role">{{ perfil_rotulo }}</span>
+      </span>
       <form method="post" action="{% url 'logout' %}" style="margin:0;">
         {% csrf_token %}
-        <button type="submit" class="btn btn-outline btn-sm">Sair</button>
+        <button type="submit" class="btn btn-outline btn-sm btn-logout">Sair</button>
       </form>
     </div>
+    {% else %}
+    <nav class="nav-links" aria-label="Navegação principal">
+      <a href="{% url 'login' %}" class="{% if request.resolver_match.url_name == 'login' %}active{% endif %}">Entrar</a>
+      <a href="{% url 'cadastro' %}" class="{% if request.resolver_match.url_name == 'cadastro' %}active{% endif %}">Cadastrar</a>
+    </nav>
     {% endif %}
   </header>
 
@@ -53,6 +67,11 @@
 
     {% block content %}{% endblock %}
   </main>
+
+  <footer class="site-footer">
+    <span>IFNMG Face Access • Instituto Federal do Norte de Minas Gerais — Campus Pirapora</span>
+    <span>Uso institucional • Dados tratados conforme a LGPD</span>
+  </footer>
 
   <div id="toast" class="toast"></div>
   {% block scripts %}{% endblock %}

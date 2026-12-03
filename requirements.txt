@@ -9,3 +9,4 @@ dj-database-url>=2.3
 psycopg[binary]>=3.2
 deepface>=0.0.95
 tf-keras>=2.18
+python-barcode>=0.15

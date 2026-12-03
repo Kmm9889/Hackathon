@@ -69,9 +69,63 @@ def extrair_encoding_imagem(img_input) -> tuple[list[float] | None, str | None]:
         return [float(x) for x in embedding], None
     except ValueError:
         return None, 'Nenhum rosto nítido foi detectado na imagem.'
-    except Exception as exc:
+    except Exception:
         logger.exception('Erro ao extrair encoding facial')
-        return None, f'Erro no processamento facial: {exc}'
+        return None, 'Não foi possível processar a imagem. Verifique a foto e tente novamente.'
+
+
+def validar_rosto_unico(img_input) -> tuple[bool, str]:
+    """
+    Valida a foto de cadastro: precisa ser uma imagem legível e conter exatamente um rosto.
+
+    Aceita caminho de arquivo, numpy array BGR ou arquivo enviado por formulário.
+    Retorna (True, '') quando a foto é válida ou (False, mensagem) caso contrário.
+    """
+    imagem = img_input
+    if hasattr(imagem, 'read'):
+        try:
+            imagem.seek(0)
+        except (AttributeError, OSError):
+            pass
+        try:
+            conteudo = imagem.read()
+        finally:
+            try:
+                imagem.seek(0)
+            except (AttributeError, OSError):
+                pass
+        imagem = carregar_imagem_bytes(conteudo)
+        if imagem is None:
+            return False, 'O arquivo enviado não é uma imagem válida.'
+
+    try:
+        DeepFace = _get_deepface()
+        rostos = DeepFace.represent(
+            img_path=imagem,
+            model_name=settings.FACE_MODEL_NAME,
+            detector_backend=settings.FACE_DETECTOR_BACKEND,
+            enforce_detection=True,
+            align=True,
+        )
+    except ValueError:
+        return False, (
+            'Nenhum rosto foi detectado. Envie uma foto nítida, de frente, '
+            'com apenas o rosto da pessoa.'
+        )
+    except Exception:
+        logger.exception('Erro ao validar rosto da foto de cadastro')
+        return False, 'Não foi possível validar a foto. Envie uma imagem nítida do rosto.'
+
+    if not rostos:
+        return False, (
+            'Nenhum rosto foi detectado. Envie uma foto nítida, de frente, '
+            'com apenas o rosto da pessoa.'
+        )
+    if len(rostos) > 1:
+        return False, (
+            'A foto contém mais de um rosto. Envie uma imagem com apenas uma pessoa.'
+        )
+    return True, ''
 
 
 def calcular_distancia_cosseno(emb1: list[float], emb2: list[float]) -> float:
@@ -93,6 +147,10 @@ def gerar_e_salvar_encoding(pessoa: Pessoa) -> tuple[bool, str]:
         if pessoa.menor_de_idade:
             return False, 'Consentimento LGPD do responsável e da pessoa são obrigatórios para menores.'
         return False, 'Consentimento biométrico (LGPD) não marcado.'
+
+    valido, erro = validar_rosto_unico(pessoa.foto.path)
+    if not valido:
+        return False, erro
 
     encoding, erro = extrair_encoding_imagem(pessoa.foto.path)
     if erro or not encoding:

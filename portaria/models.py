@@ -1,4 +1,5 @@
 import re
+import secrets
 from datetime import timedelta
 
 from django.conf import settings
@@ -158,6 +159,15 @@ class Pessoa(models.Model):
         blank=True,
         verbose_name='Matrícula / SIAPE',
     )
+    codigo_barras = models.CharField(
+        max_length=64,
+        unique=True,
+        null=True,
+        blank=True,
+        editable=False,
+        verbose_name='Código de barras',
+        help_text='Gerado automaticamente. Matrícula, quando existir, ou código único do sistema.',
+    )
     email = models.EmailField(
         unique=True,
         null=True,
@@ -191,7 +201,12 @@ class Pessoa(models.Model):
         blank=True,
     )
     data_nascimento = models.DateField(null=True, blank=True, verbose_name='Data de nascimento')
-    foto = models.ImageField(upload_to='pessoas/fotos/', null=True, blank=True)
+    foto = models.ImageField(
+        upload_to='pessoas/fotos/',
+        null=True,
+        blank=True,
+        help_text='Obrigatória no cadastro. Envie uma foto nítida, de frente, com apenas um rosto.',
+    )
     encoding_facial = models.JSONField(null=True, blank=True, verbose_name='Encoding facial (biometria)')
     encoding_modelo = models.CharField(max_length=60, blank=True)
     consentimento_biometrico = models.BooleanField(
@@ -237,12 +252,44 @@ class Pessoa(models.Model):
         return True
 
     def clean(self):
+        if not self.foto:
+            raise ValidationError(
+                {'foto': 'A foto do rosto é obrigatória para o cadastro da pessoa.'}
+            )
         if self.matricula == '':
             self.matricula = None
         if self.email == '':
             self.email = None
         elif self.email:
             self.email = self.email.strip().lower()
+
+        if self.pk:
+            anterior = Pessoa.objects.filter(pk=self.pk).values('codigo_barras').first()
+            if anterior and anterior['codigo_barras'] and self.codigo_barras != anterior['codigo_barras']:
+                raise ValidationError(
+                    {'codigo_barras': 'O código de barras não pode ser alterado após o cadastro.'}
+                )
+
+    @staticmethod
+    def gerar_codigo_barras(matricula: str | None = None) -> str:
+        base = (matricula or '').strip()
+        if base:
+            return base[:64]
+        return f'IFNMG-{secrets.token_hex(6).upper()}'
+
+    def _definir_codigo_barras(self):
+        if self.codigo_barras:
+            return
+        if self.matricula:
+            self.codigo_barras = self.matricula.strip()[:64]
+            return
+        # Gera um código único quando não há matrícula (ex.: visitante).
+        for _ in range(20):
+            candidato = self.gerar_codigo_barras()
+            if not Pessoa.objects.filter(codigo_barras=candidato).exclude(pk=self.pk).exists():
+                self.codigo_barras = candidato
+                return
+        raise ValidationError({'codigo_barras': 'Não foi possível gerar um código de barras único.'})
 
     def save(self, *args, **kwargs):
         if self.matricula == '':
@@ -255,6 +302,14 @@ class Pessoa(models.Model):
             self.data_consentimento = timezone.now()
         elif not self.consentimento_biometrico:
             self.data_consentimento = None
+
+        if self.pk:
+            anterior = Pessoa.objects.filter(pk=self.pk).values('codigo_barras', 'matricula').first()
+            if anterior and anterior['codigo_barras']:
+                # Código é permanente; não acompanha trocas de matrícula.
+                self.codigo_barras = anterior['codigo_barras']
+
+        self._definir_codigo_barras()
         super().save(*args, **kwargs)
 
 

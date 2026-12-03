@@ -58,6 +58,9 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
+    'portaria.middleware.AccessDeniedRedirectMiddleware',
+    'portaria.middleware.AdminAccessMiddleware',
+    'portaria.middleware.APIErrorMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
@@ -81,13 +84,87 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'config.wsgi.application'
 
+# ---------------------------------------------------------------------------
+# Logs de segurança e de erro
+# O usuário recebe uma mensagem simples; o detalhe fica no arquivo de log.
+# ---------------------------------------------------------------------------
+LOGS_DIR = BASE_DIR / 'logs'
+try:
+    LOGS_DIR.mkdir(exist_ok=True)
+except OSError:
+    # Em ambientes somente leitura o console continua funcionando.
+    pass
+
+LOG_LEVEL = os.getenv('DJANGO_LOG_LEVEL', 'INFO').upper()
+
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'ifnmg': {
+            'format': '[{asctime}] {levelname} {name} {message}',
+            'style': '{',
+        },
+    },
+    'handlers': {
+        'console': {
+            'class': 'logging.StreamHandler',
+            'formatter': 'ifnmg',
+        },
+        'arquivo': {
+            'class': 'logging.handlers.RotatingFileHandler',
+            'filename': str(LOGS_DIR / 'ifnmg-face-access.log'),
+            'maxBytes': 5 * 1024 * 1024,
+            'backupCount': 5,
+            'formatter': 'ifnmg',
+            'encoding': 'utf-8',
+            'delay': True,
+        },
+    },
+    'root': {
+        'handlers': ['console', 'arquivo'],
+        'level': LOG_LEVEL,
+    },
+    'loggers': {
+        'django': {
+            'handlers': ['console', 'arquivo'],
+            'level': LOG_LEVEL,
+            'propagate': False,
+        },
+        'django.request': {
+            'handlers': ['console', 'arquivo'],
+            'level': 'ERROR',
+            'propagate': False,
+        },
+        'portaria': {
+            'handlers': ['console', 'arquivo'],
+            'level': LOG_LEVEL,
+            'propagate': False,
+        },
+        'portaria.security': {
+            'handlers': ['console', 'arquivo'],
+            'level': 'INFO',
+            'propagate': False,
+        },
+    },
+}
+
+SECURE_REFERRER_POLICY = 'same-origin'
+X_FRAME_OPTIONS = 'DENY'
+
 DATABASE_URL = os.getenv('DATABASE_URL', '').strip()
 if DATABASE_URL and ('test' not in sys.argv or env_bool('USE_POSTGRES_FOR_TESTS', False)):
+    eh_postgres = DATABASE_URL.startswith(('postgres://', 'postgresql://'))
     DATABASES = {
         'default': dj_database_url.parse(
             DATABASE_URL,
             conn_max_age=600,
-            ssl_require='sslmode' not in DATABASE_URL and 'localhost' not in DATABASE_URL and '127.0.0.1' not in DATABASE_URL,
+            ssl_require=(
+                eh_postgres
+                and 'sslmode' not in DATABASE_URL
+                and 'localhost' not in DATABASE_URL
+                and '127.0.0.1' not in DATABASE_URL
+            ),
         )
     }
 else:
@@ -130,6 +207,10 @@ ALLOWED_EMAIL_DOMAINS = [
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'portaria:pos_login'
 LOGOUT_REDIRECT_URL = 'login'
+
+# Recuperação de senha (em desenvolvimento o e-mail é impresso no console)
+EMAIL_BACKEND = os.getenv('EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend')
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'IFNMG Face Access <nao-responder@ifnmg.edu.br>')
 
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 

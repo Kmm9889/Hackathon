@@ -9,9 +9,40 @@ from django.db import transaction
 from django.db.models import Q
 
 from portaria.models import Pessoa, RegraAcesso, TipoPessoa
-from portaria.permissions import GRUPO_ALUNO, configurar_grupos_padrao
+from portaria.permissions import GRUPO_ALUNO
+from portaria.services.facial import validar_rosto_unico
 
 User = get_user_model()
+
+
+class PessoaAdminForm(forms.ModelForm):
+    """Formulário de cadastro de pessoa: foto obrigatória e com exatamente um rosto."""
+
+    foto = forms.ImageField(
+        label='Foto do rosto',
+        required=True,
+        widget=forms.ClearableFileInput(attrs={'accept': 'image/*'}),
+        help_text=(
+            'Obrigatória. Envie uma foto nítida, de frente, com apenas o rosto '
+            'da pessoa cadastrada.'
+        ),
+    )
+
+    class Meta:
+        model = Pessoa
+        fields = '__all__'
+
+    def clean_foto(self):
+        foto = self.cleaned_data.get('foto')
+        enviada = self.files.get('foto')
+        # Em edições sem novo upload, mantém a foto já cadastrada.
+        if not enviada:
+            return foto
+
+        valido, erro = validar_rosto_unico(enviada)
+        if not valido:
+            raise ValidationError(erro)
+        return foto
 
 
 class RegraAcessoForm(forms.ModelForm):
@@ -38,6 +69,10 @@ class RegraAcessoForm(forms.ModelForm):
 
 
 class EmailAuthenticationForm(AuthenticationForm):
+    error_messages = {
+        'invalid_login': 'E-mail ou senha inválidos. Use seu e-mail institucional.',
+        'inactive': 'Esta conta está inativa. Procure a administração do campus.',
+    }
     username = forms.CharField(
         label='E-mail institucional',
         widget=forms.EmailInput(
@@ -78,6 +113,17 @@ class CadastroUsuarioForm(forms.Form):
         required=False,
         widget=forms.TextInput(attrs={'class': 'input', 'placeholder': 'Para vincular ao seu cadastro'}),
     )
+    foto = forms.ImageField(
+        label='Foto do rosto',
+        required=False,
+        widget=forms.ClearableFileInput(
+            attrs={'class': 'input', 'accept': 'image/*', 'capture': 'user'}
+        ),
+        help_text=(
+            'Obrigatória para novos cadastros. Envie uma foto nítida, de frente, '
+            'com apenas um rosto.'
+        ),
+    )
     senha = forms.CharField(
         label='Senha',
         widget=forms.PasswordInput(attrs={'class': 'input', 'placeholder': 'Mínimo 8 caracteres'}),
@@ -86,6 +132,14 @@ class CadastroUsuarioForm(forms.Form):
         label='Confirmar senha',
         widget=forms.PasswordInput(attrs={'class': 'input', 'placeholder': 'Repita a senha'}),
     )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        dominios = [d.lstrip('@').lower() for d in getattr(settings, 'ALLOWED_EMAIL_DOMAINS', [])]
+        if dominios:
+            self.fields['email'].help_text = (
+                'Somente e-mails institucionais: ' + ', '.join(f'@{d}' for d in dominios)
+            )
 
     def clean_email(self):
         email = (self.cleaned_data.get('email') or '').strip().lower()
@@ -121,22 +175,44 @@ class CadastroUsuarioForm(forms.Form):
 
         email = cleaned.get('email')
         matricula = cleaned.get('matricula')
+        pessoa = None
         if email:
-            pessoa = None
-            if matricula:
-                pessoa = Pessoa.objects.filter(matricula=matricula).first()
-            if pessoa is None:
-                pessoa = Pessoa.objects.filter(email__iexact=email).first()
+            pessoa_por_matricula = (
+                Pessoa.objects.filter(matricula=matricula).first() if matricula else None
+            )
+            pessoa_por_email = Pessoa.objects.filter(email__iexact=email).first()
+            if (
+                pessoa_por_matricula
+                and pessoa_por_email
+                and pessoa_por_matricula.pk != pessoa_por_email.pk
+            ):
+                raise ValidationError(
+                    'A matrícula e o e-mail informados pertencem a cadastros diferentes. '
+                    'Confira os dados ou procure a secretaria.'
+                )
+
+            pessoa = pessoa_por_matricula or pessoa_por_email
             if pessoa and pessoa.usuario_id is not None:
                 raise ValidationError(
                     'A matrícula ou e-mail informado já está vinculado a outro usuário.'
                 )
             cleaned['_pessoa_vinculada'] = pessoa
+
+        foto = cleaned.get('foto')
+        if foto:
+            valido, erro = validar_rosto_unico(foto)
+            if not valido:
+                self.add_error('foto', erro)
+        elif not (pessoa and pessoa.foto):
+            self.add_error(
+                'foto',
+                'A foto do rosto é obrigatória para concluir o cadastro. '
+                'Envie uma imagem com apenas um rosto.',
+            )
         return cleaned
 
     @transaction.atomic
     def save(self):
-        configurar_grupos_padrao()
         nome = ' '.join(self.cleaned_data['nome'].split())
         partes = nome.split(' ', 1)
         first_name = partes[0][:150]
@@ -153,15 +229,20 @@ class CadastroUsuarioForm(forms.Form):
             is_staff=False,
             is_superuser=False,
         )
-        aluno_group = Group.objects.get(name=GRUPO_ALUNO)
+        aluno_group, _ = Group.objects.get_or_create(name=GRUPO_ALUNO)
         user.groups.add(aluno_group)
 
+        foto = self.cleaned_data.get('foto')
         pessoa = self.cleaned_data.get('_pessoa_vinculada')
         if pessoa:
             pessoa.usuario = user
             if not pessoa.email:
                 pessoa.email = email
-            pessoa.save(update_fields=['usuario', 'email'])
+            campos_atualizados = ['usuario', 'email']
+            if foto:
+                pessoa.foto = foto
+                campos_atualizados.append('foto')
+            pessoa.save(update_fields=campos_atualizados)
         else:
             Pessoa.objects.create(
                 nome=nome,
@@ -169,6 +250,7 @@ class CadastroUsuarioForm(forms.Form):
                 matricula=matricula,
                 email=email,
                 usuario=user,
+                foto=foto,
                 ativo=True,
             )
         return user

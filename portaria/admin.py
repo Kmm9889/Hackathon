@@ -1,13 +1,24 @@
+import logging
+
+from django import forms
 from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import GroupAdmin as BaseGroupAdmin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.models import Group
+from django.core.exceptions import ValidationError
+from django.db.models import Q
+from django.http import HttpResponseRedirect
 from django.urls import reverse
 from django.utils.html import format_html
 from unfold.admin import ModelAdmin, TabularInline
-from unfold.forms import AdminPasswordChangeForm, UserChangeForm, UserCreationForm
+from unfold.forms import AdminPasswordChangeForm
+from unfold.forms import UserChangeForm as UnfoldUserChangeForm
+from unfold.forms import UserCreationForm as UnfoldUserCreationForm
 
+logger = logging.getLogger('portaria.security')
+
+from portaria.forms import PessoaAdminForm
 from portaria.models import (
     LogConsultaBiometrica,
     Pessoa,
@@ -16,6 +27,11 @@ from portaria.models import (
     Responsavel,
     SolicitacaoSaida,
     Veiculo,
+)
+from portaria.permissions import (
+    GRUPO_ADMINISTRADOR,
+    contar_administradores_ativos,
+    usuario_eh_administrador,
 )
 from portaria.services.auditoria import registrar_log_biometrico
 from portaria.services.facial import gerar_e_salvar_encoding
@@ -35,6 +51,25 @@ except admin.sites.NotRegistered:
     pass
 
 
+class UserChangeForm(UnfoldUserChangeForm):
+    def clean_email(self):
+        email = (self.cleaned_data.get('email') or '').strip().lower()
+        qs = User.objects.filter(Q(email__iexact=email) | Q(username__iexact=email))
+        if self.instance.pk:
+            qs = qs.exclude(pk=self.instance.pk)
+        if email and qs.exists():
+            raise ValidationError('Já existe uma conta cadastrada com este e-mail.')
+        return email
+
+
+class UserCreationForm(UnfoldUserCreationForm):
+    def clean_email(self):
+        email = (self.cleaned_data.get('email') or '').strip().lower()
+        if email and User.objects.filter(Q(email__iexact=email) | Q(username__iexact=email)).exists():
+            raise ValidationError('Já existe uma conta cadastrada com este e-mail.')
+        return email
+
+
 @admin.register(User)
 class UserAdmin(BaseUserAdmin, ModelAdmin):
     form = UserChangeForm
@@ -48,10 +83,86 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
         nomes = list(obj.groups.values_list('name', flat=True))
         return ', '.join(nomes) if nomes else 'Sem perfil'
 
+    def save_model(self, request, obj, form, change):
+        if obj.email:
+            obj.email = obj.email.strip().lower()
+        if obj.username and '@' in obj.username:
+            obj.username = obj.username.strip().lower()
+
+        email_anterior = None
+        if change and obj.pk:
+            email_anterior = (
+                User.objects.filter(pk=obj.pk).values_list('email', flat=True).first() or ''
+            ).lower()
+
+        super().save_model(request, obj, form, change)
+
+        email_novo = (obj.email or '').lower()
+        if change and email_anterior is not None and email_anterior != email_novo:
+            logger.warning(
+                'E-mail de usuário alterado por admin: admin_id=%s alvo_id=%s antes=%s depois=%s',
+                request.user.id,
+                obj.id,
+                email_anterior,
+                email_novo,
+            )
+            registrar_log_biometrico(
+                request.user,
+                pessoa=None,
+                acao='ADMIN_ALTERAR_EMAIL',
+                detalhes=(
+                    f'E-mail do usuário id={obj.id} alterado de "{email_anterior}" '
+                    f'para "{email_novo}".'
+                ),
+                request=request,
+            )
+
+    def save_related(self, request, form, formsets, change):
+        """Impede que o último administrador remova o próprio acesso pelo Admin."""
+        super().save_related(request, form, formsets, change)
+        obj = form.instance
+        if change and obj.pk == request.user.pk and not usuario_eh_administrador(obj):
+            if contar_administradores_ativos() == 0:
+                admin_group, _ = Group.objects.get_or_create(name=GRUPO_ADMINISTRADOR)
+                obj.groups.add(admin_group)
+                obj.is_staff = True
+                obj.is_active = True
+                obj.save(update_fields=['is_staff', 'is_active'])
+                self.message_user(
+                    request,
+                    'Proteção aplicada: o sistema restaurou seu perfil de Administração '
+                    'porque você é o último administrador ativo.',
+                    level=messages.ERROR,
+                )
+        # Quem possui o perfil de Administração precisa de acesso ao Django Admin.
+        if usuario_eh_administrador(obj) and not obj.is_staff:
+            obj.is_staff = True
+            obj.save(update_fields=['is_staff'])
+
+    def delete_view(self, request, object_id, extra_context=None):
+        obj = self.get_object(request, object_id)
+        if (
+            obj
+            and obj.pk == request.user.pk
+            and usuario_eh_administrador(obj)
+            and contar_administradores_ativos() <= 1
+        ):
+            self.message_user(
+                request,
+                'Você é o último administrador ativo e não pode excluir a própria conta.',
+                level=messages.ERROR,
+            )
+            return HttpResponseRedirect(reverse('admin:auth_user_changelist'))
+        return super().delete_view(request, object_id, extra_context)
+
 
 @admin.register(Group)
 class GroupAdmin(BaseGroupAdmin, ModelAdmin):
-    pass
+    list_display = ('name', 'quantidade_permissoes')
+
+    @admin.display(description='Permissões')
+    def quantidade_permissoes(self, obj):
+        return obj.permissions.count()
 
 
 class ResponsavelInline(TabularInline):
@@ -69,6 +180,7 @@ class VeiculoInline(TabularInline):
 
 @admin.register(Pessoa)
 class PessoaAdmin(ModelAdmin):
+    form = PessoaAdminForm
     list_display = (
         'nome',
         'tipo',
@@ -87,6 +199,8 @@ class PessoaAdmin(ModelAdmin):
     inlines = [ResponsavelInline, VeiculoInline]
     actions = ['acao_gerar_encodings']
     readonly_fields = (
+        'codigo_barras',
+        'barcode_preview',
         'preview_foto',
         'encoding_resumo',
         'encoding_modelo',
@@ -102,6 +216,8 @@ class PessoaAdmin(ModelAdmin):
                     'nome',
                     'tipo',
                     'matricula',
+                    'codigo_barras',
+                    'barcode_preview',
                     'email',
                     'usuario',
                     'documento',
@@ -161,6 +277,39 @@ class PessoaAdmin(ModelAdmin):
         if not obj.encoding_facial:
             return 'Não gerado'
         return f'Vetor biométrico ativo ({len(obj.encoding_facial)} dimensões)'
+
+    @admin.display(description='Código de barras')
+    def barcode_preview(self, obj: Pessoa):
+        if not obj.pk or not obj.codigo_barras:
+            return 'Código ainda não gerado'
+        url = reverse('portaria:barcode_pessoa', args=[obj.pk])
+        return format_html(
+            '<div>'
+            '<img src="{}" alt="Código de barras" '
+            'style="max-width:320px;width:100%;background:#fff;padding:6px;border:1px solid #d1d5db;border-radius:8px;" />'
+            '<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">'
+            '<a href="{}" target="_blank" rel="noopener" class="button">Abrir imagem</a>'
+            '<button type="button" class="button" '
+            'onclick="const w=window.open(\'{}\', \'_blank\', \'noopener,width=700,height=400\');'
+            'if(w){{w.addEventListener(\'load\',()=>{{w.focus();w.print();}});}}">'
+            'Imprimir</button>'
+            '<span style="color:#6b7280;font-size:12px;">{}</span>'
+            '</div></div>',
+            url,
+            url,
+            url,
+            obj.codigo_barras,
+        )
+
+    def changelist_view(self, request, extra_context=None):
+        registrar_log_biometrico(
+            request.user,
+            pessoa=None,
+            acao='ADMIN_LISTA_PESSOAS',
+            detalhes='Consulta à lista de pessoas no painel administrativo.',
+            request=request,
+        )
+        return super().changelist_view(request, extra_context)
 
     def change_view(self, request, object_id, form_url='', extra_context=None):
         pessoa = self.get_object(request, object_id)
@@ -264,6 +413,16 @@ class RegistroAcessoAdmin(ModelAdmin):
     list_filter = ('sentido', 'metodo', 'decisao', 'atraso', 'fora_do_horario', 'pessoa__tipo')
     search_fields = ('pessoa__nome', 'pessoa__matricula', 'veiculo__placa', 'destino')
     date_hierarchy = 'data_hora'
+
+    def changelist_view(self, request, extra_context=None):
+        registrar_log_biometrico(
+            request.user,
+            pessoa=None,
+            acao='ADMIN_CONSULTA_HISTORICO',
+            detalhes='Consulta à lista completa de registros de acesso no Admin.',
+            request=request,
+        )
+        return super().changelist_view(request, extra_context)
 
 
 @admin.register(SolicitacaoSaida)

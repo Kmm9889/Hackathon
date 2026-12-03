@@ -2,6 +2,7 @@ from datetime import date, time, timedelta
 
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
+from django.db.models import Q
 from django.utils import timezone
 
 from portaria.models import (
@@ -19,14 +20,20 @@ from portaria.models import (
     Turno,
     Veiculo,
 )
-from portaria.permissions import GRUPO_ADMINISTRADOR, GRUPO_PORTEIRO, configurar_grupos_padrao
+from portaria.permissions import (
+    GRUPO_ADMINISTRADOR,
+    GRUPO_ALUNO,
+    GRUPO_FUNCIONARIO,
+    GRUPO_PORTEIRO,
+    configurar_grupos_padrao,
+)
 
 
 class Command(BaseCommand):
     help = 'Popula o banco com dados iniciais realistas (IFNMG Campus Pirapora) para demonstração.'
 
     def handle(self, *args, **options):
-        admin_group, porteiro_group = configurar_grupos_padrao()
+        admin_group, porteiro_group, funcionario_group, aluno_group = configurar_grupos_padrao()
         User = get_user_model()
 
         admin_user, created = User.objects.get_or_create(
@@ -42,6 +49,9 @@ class Command(BaseCommand):
         if created:
             admin_user.set_password('admin123')
             admin_user.save()
+        elif admin_user.email != 'admin@ifnmg.edu.br':
+            admin_user.email = 'admin@ifnmg.edu.br'
+            admin_user.save(update_fields=['email'])
         admin_user.groups.add(admin_group)
 
         porteiro_user, created = User.objects.get_or_create(
@@ -49,7 +59,7 @@ class Command(BaseCommand):
             defaults={
                 'first_name': 'João',
                 'last_name': 'Porteiro',
-                'email': 'portaria@ifnmg.edu.br',
+                'email': 'porteiro@ifnmg.edu.br',
                 'is_staff': False,
                 'is_superuser': False,
             },
@@ -57,6 +67,9 @@ class Command(BaseCommand):
         if created:
             porteiro_user.set_password('porteiro123')
             porteiro_user.save()
+        elif porteiro_user.email != 'porteiro@ifnmg.edu.br':
+            porteiro_user.email = 'porteiro@ifnmg.edu.br'
+            porteiro_user.save(update_fields=['email'])
         porteiro_user.groups.add(porteiro_group)
 
         regras_seed = [
@@ -161,6 +174,7 @@ class Command(BaseCommand):
         pessoas_seed = [
             {
                 'matricula': '2025101001',
+                'email': 'aluno1@aluno.ifnmg.edu.br',
                 'nome': 'Lucas Ferreira Silva',
                 'tipo': TipoPessoa.ALUNO,
                 'documento': 'MG-21.111.001',
@@ -178,6 +192,7 @@ class Command(BaseCommand):
             },
             {
                 'matricula': '2025102002',
+                'email': 'aluno2@aluno.ifnmg.edu.br',
                 'nome': 'Ana Beatriz Santos',
                 'tipo': TipoPessoa.ALUNO,
                 'documento': 'MG-22.222.002',
@@ -195,6 +210,7 @@ class Command(BaseCommand):
             },
             {
                 'matricula': '2024203003',
+                'email': 'rafael.costa@aluno.ifnmg.edu.br',
                 'nome': 'Rafael Oliveira Costa',
                 'tipo': TipoPessoa.ALUNO,
                 'documento': 'MG-19.333.003',
@@ -206,6 +222,7 @@ class Command(BaseCommand):
             },
             {
                 'matricula': '2025304004',
+                'email': 'juliana.rocha@aluno.ifnmg.edu.br',
                 'nome': 'Juliana Mendes Rocha',
                 'tipo': TipoPessoa.ALUNO,
                 'documento': 'MG-18.444.004',
@@ -217,6 +234,7 @@ class Command(BaseCommand):
             },
             {
                 'matricula': 'SIAPE189045',
+                'email': 'professor@ifnmg.edu.br',
                 'nome': 'Prof. Marcos Vinícius Almeida',
                 'tipo': TipoPessoa.SERVIDOR,
                 'documento': 'MG-12.555.005',
@@ -254,10 +272,14 @@ class Command(BaseCommand):
 
         criadas = {}
         for item in pessoas_seed:
-            resp_data = item.pop('responsavel', None)
-            veic_data = item.pop('veiculo', None)
-            pessoa, _ = Pessoa.objects.get_or_create(matricula=item['matricula'], defaults=item)
-            criadas[item['matricula']] = pessoa
+            dados = dict(item)
+            resp_data = dados.pop('responsavel', None)
+            veic_data = dados.pop('veiculo', None)
+            pessoa, _ = Pessoa.objects.get_or_create(matricula=dados['matricula'], defaults=dados)
+            if dados.get('email') and not pessoa.email:
+                pessoa.email = dados['email']
+                pessoa.save(update_fields=['email'])
+            criadas[dados['matricula']] = pessoa
 
             if resp_data:
                 Responsavel.objects.get_or_create(
@@ -270,6 +292,84 @@ class Command(BaseCommand):
                     placa=veic_data['placa'],
                     defaults={**veic_data, 'dono': pessoa},
                 )
+
+        def garantir_usuario(
+            email,
+            senha,
+            first_name,
+            last_name,
+            grupos,
+            pessoa=None,
+            is_staff=False,
+            is_superuser=False,
+        ):
+            usuario = (
+                User.objects.filter(Q(username__iexact=email) | Q(email__iexact=email))
+                .order_by('id')
+                .first()
+            )
+            criado = False
+            if usuario is None:
+                usuario = User.objects.create_user(
+                    username=email,
+                    email=email,
+                    password=senha,
+                    first_name=first_name,
+                    last_name=last_name,
+                )
+                criado = True
+            else:
+                # Mantém os dados de demonstração coerentes sem duplicar contas.
+                usuario.email = email
+                usuario.first_name = first_name
+                usuario.last_name = last_name
+                usuario.save(update_fields=['email', 'first_name', 'last_name'])
+
+            usuario.groups.set(grupos)
+            usuario.is_staff = is_staff
+            usuario.is_superuser = is_superuser
+            usuario.save(update_fields=['is_staff', 'is_superuser'])
+
+            if pessoa is not None:
+                pessoa.usuario = usuario
+                if not pessoa.email:
+                    pessoa.email = email
+                pessoa.save(update_fields=['usuario', 'email'])
+            return usuario, criado
+
+        garantir_usuario(
+            'diretor@ifnmg.edu.br',
+            'diretor123',
+            'Diretor',
+            'Geral',
+            [admin_group],
+            is_staff=True,
+            is_superuser=True,
+        )
+        garantir_usuario(
+            'professor@ifnmg.edu.br',
+            'professor123',
+            'Marcos Vinícius',
+            'Almeida',
+            [funcionario_group],
+            pessoa=criadas['SIAPE189045'],
+        )
+        garantir_usuario(
+            'aluno1@aluno.ifnmg.edu.br',
+            'aluno123',
+            'Lucas Ferreira',
+            'Silva',
+            [aluno_group],
+            pessoa=criadas['2025101001'],
+        )
+        garantir_usuario(
+            'aluno2@aluno.ifnmg.edu.br',
+            'aluno123',
+            'Ana Beatriz',
+            'Santos',
+            [aluno_group],
+            pessoa=criadas['2025102002'],
+        )
 
         if not RegistroAcesso.objects.exists():
             agora = timezone.now()
@@ -333,5 +433,13 @@ class Command(BaseCommand):
             )
 
         self.stdout.write(self.style.SUCCESS('Dados de demonstração criados/verificados com sucesso!'))
-        self.stdout.write(f'  Grupos: {GRUPO_ADMINISTRADOR}, {GRUPO_PORTEIRO}')
-        self.stdout.write('  Usuários: admin / admin123  |  porteiro / porteiro123')
+        self.stdout.write(
+            f'  Grupos: {GRUPO_ADMINISTRADOR}, {GRUPO_PORTEIRO}, {GRUPO_FUNCIONARIO}, {GRUPO_ALUNO}'
+        )
+        self.stdout.write('  Contas de demonstração (login por e-mail):')
+        self.stdout.write('    diretor@ifnmg.edu.br        / diretor123')
+        self.stdout.write('    porteiro@ifnmg.edu.br       / porteiro123')
+        self.stdout.write('    professor@ifnmg.edu.br      / professor123')
+        self.stdout.write('    aluno1@aluno.ifnmg.edu.br   / aluno123')
+        self.stdout.write('    aluno2@aluno.ifnmg.edu.br   / aluno123')
+        self.stdout.write('    admin@ifnmg.edu.br          / admin123 (legado)')

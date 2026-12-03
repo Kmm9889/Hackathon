@@ -1,41 +1,73 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block title %}Entrar | IFNMG Face Access{% endblock %}
 
 {% block content %}
-<div style="max-width:440px;margin:3rem auto;">
-  <div class="card">
-    <h1 class="card-title" style="font-size:1.25rem;">Acesso ao Sistema da Portaria</h1>
-    <p style="color:var(--text-muted);font-size:0.9rem;margin-top:-0.4rem;">
-      Entre com seu usuário de porteiro ou administrador.
+<div class="login-shell">
+  <section class="login-hero">
+    <img src="{% static 'portaria/ifnmg-logo.svg' %}" alt="Logo IFNMG" class="login-hero-logo" />
+    <p class="login-eyebrow">Instituto Federal do Norte de Minas Gerais</p>
+    <h1>Acesso unificado ao IFNMG Face Access</h1>
+    <p>
+      Portaria, administração e área do estudante/servidor em um só lugar.
+      Entre com seu e-mail institucional para continuar.
     </p>
+    <ul class="login-features">
+      <li>Reconhecimento facial e plano B por busca manual</li>
+      <li>Histórico de entradas, saídas e atrasos</li>
+      <li>Perfis de acesso e auditoria LGPD</li>
+    </ul>
+  </section>
 
-    {% if form.errors %}
+  <section class="login-card card">
+    <div class="login-card-head">
+      <span class="login-pill">IFNMG • Campus Pirapora</span>
+      <h2>Entrar no sistema</h2>
+      <p>Use o e-mail institucional e a senha cadastrados.</p>
+    </div>
+
+    {% if form.non_field_errors %}
       <div class="alert-box alert-danger">
-        Usuário ou senha inválidos. Tente novamente.
+        {% for error in form.non_field_errors %}{{ error }}{% endfor %}
       </div>
     {% endif %}
 
-    <form method="post">
+    <form method="post" class="login-form">
       {% csrf_token %}
+      {% if next %}<input type="hidden" name="next" value="{{ next }}" />{% endif %}
+
       <div class="field-group">
-        <label for="id_username">Usuário</label>
-        <input class="input" type="text" name="username" id="id_username" autofocus required />
+        <label for="{{ form.username.id_for_label }}">{{ form.username.label }}</label>
+        {{ form.username }}
+        {% for error in form.username.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
       </div>
+
       <div class="field-group">
-        <label for="id_password">Senha</label>
-        <input class="input" type="password" name="password" id="id_password" required />
+        <label for="{{ form.password.id_for_label }}">{{ form.password.label }}</label>
+        {{ form.password }}
+        {% for error in form.password.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
       </div>
-      <button type="submit" class="btn btn-primary btn-lg" style="width:100%;margin-top:0.5rem;">
-        Entrar
-      </button>
+
+      <button type="submit" class="btn btn-primary btn-lg btn-block">Entrar</button>
     </form>
 
-    <div style="margin-top:1.1rem;padding-top:0.85rem;border-top:1px solid var(--border);font-size:0.82rem;color:var(--text-muted);">
-      <strong>Contas padrão (seed demo):</strong><br />
-      Porteiro: <code>porteiro</code> / <code>porteiro123</code><br />
-      Administrador: <code>admin</code> / <code>admin123</code>
+    <div class="login-links">
+      <a href="{% url 'cadastro' %}">Criar minha conta</a>
+      <a href="{% url 'password_reset' %}">Esqueci minha senha</a>
     </div>
-  </div>
+
+    <details class="login-demo">
+      <summary>Contas de demonstração</summary>
+      <div class="login-demo-grid">
+        <span><strong>Diretor:</strong> diretor@ifnmg.edu.br / diretor123</span>
+        <span><strong>Porteiro:</strong> porteiro@ifnmg.edu.br / porteiro123</span>
+        <span><strong>Professor:</strong> professor@ifnmg.edu.br / professor123</span>
+        <span><strong>Aluno 1:</strong> aluno1@aluno.ifnmg.edu.br / aluno123</span>
+        <span><strong>Aluno 2:</strong> aluno2@aluno.ifnmg.edu.br / aluno123</span>
+      </div>
+      <small>As contas também estão documentadas no README do projeto.</small>
+    </details>
+  </section>
 </div>
 {% endblock %}

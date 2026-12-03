@@ -16,6 +16,8 @@
     tabCamera: document.getElementById("tab-camera"),
     tabManual: document.getElementById("tab-manual"),
     tabVisitante: document.getElementById("tab-visitante"),
+    barcodeInput: document.getElementById("barcode-input"),
+    btnBarcodeConsultar: document.getElementById("btn-barcode-consultar"),
     video: document.getElementById("camera-video"),
     canvas: document.getElementById("camera-canvas"),
     cameraStatus: document.getElementById("camera-status"),
@@ -85,6 +87,17 @@
     setTimeout(() => {
       els.toast.style.display = "none";
     }, 3600);
+  }
+
+  function criarElemento(tag, classe, texto) {
+    const el = document.createElement(tag);
+    if (classe) el.className = classe;
+    if (texto !== undefined && texto !== null) el.textContent = String(texto);
+    return el;
+  }
+
+  function criarCelula(texto) {
+    return criarElemento("td", "", texto);
   }
 
   function formatarSegundos(seg) {
@@ -244,7 +257,7 @@
     const av = pessoa.avaliacao;
     els.boxAvaliacao.className = `alert-box alert-${av.nivel_alerta}`;
     els.avaliacaoRegra.textContent = `Regra aplicada (${sentidoAtual}): ${av.regra_nome}`;
-    els.avaliacaoAlertas.innerHTML = "";
+    els.avaliacaoAlertas.replaceChildren();
     if (av.alertas && av.alertas.length > 0) {
       els.avaliacaoTitulo.textContent =
         av.nivel_alerta === "danger" ? "Atenção — Bloqueio / Alerta Crítico" : "Alerta de Horário / Regra";
@@ -328,30 +341,75 @@
     }
   }
 
+  async function consultarCodigoBarras() {
+    const codigo = (els.barcodeInput.value || "").trim();
+    if (!codigo) {
+      showToast("Informe ou leia um código de barras.", true);
+      els.barcodeInput.focus();
+      return;
+    }
+
+    try {
+      const resp = await fetch(cfg.urls.buscarCodigo, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRFToken": getCookie("csrftoken")
+        },
+        body: JSON.stringify({ codigo, sentido: sentidoAtual })
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        showToast(data.erro || "Código de barras não encontrado.", true);
+        els.barcodeInput.focus();
+        els.barcodeInput.select();
+        return;
+      }
+      renderizarPessoa(data.pessoa, "MANUAL");
+      showToast(`Pessoa identificada pelo código de barras: ${data.pessoa.nome}`);
+      els.barcodeInput.value = "";
+      els.barcodeInput.focus();
+    } catch (e) {
+      showToast("Não foi possível consultar o código de barras. Tente novamente.", true);
+      els.barcodeInput.focus();
+    }
+  }
+
   async function buscarManual() {
     const q = els.inputBuscaManual.value.trim();
+    els.listaManual.replaceChildren();
     if (q.length < 2) {
-      els.listaManual.innerHTML = '<p style="color:var(--text-muted);font-size:0.86rem;">Digite ao menos 2 caracteres.</p>';
+      els.listaManual.appendChild(
+        criarElemento("p", "muted", "Digite ao menos 2 caracteres.")
+      );
       return;
     }
     const resp = await fetch(`${cfg.urls.buscar}?q=${encodeURIComponent(q)}&sentido=${sentidoAtual}`);
     const data = await resp.json();
-    els.listaManual.innerHTML = "";
     if (!data.resultados || data.resultados.length === 0) {
-      els.listaManual.innerHTML = '<p style="color:var(--text-muted);font-size:0.86rem;">Nenhuma pessoa encontrada.</p>';
+      els.listaManual.appendChild(
+        criarElemento("p", "muted", "Nenhuma pessoa encontrada.")
+      );
       return;
     }
     data.resultados.forEach((p) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "search-item";
-      btn.innerHTML = `
-        <div>
-          <strong>${p.nome}</strong><br />
-          <small style="color:var(--text-muted);">${p.tipo_display} • ${p.matricula || p.documento || "S/ID"} • ${p.curso || "-"}</small>
-        </div>
-        <span class="badge badge-neutral">${p.turno_display}</span>
-      `;
+
+      const info = document.createElement("div");
+      info.appendChild(criarElemento("strong", "", p.nome));
+      info.appendChild(document.createElement("br"));
+      info.appendChild(
+        criarElemento(
+          "small",
+          "muted",
+          `${p.tipo_display} • ${p.matricula || p.documento || "S/ID"} • ${p.curso || "-"}`
+        )
+      );
+
+      const badge = criarElemento("span", "badge badge-neutral", p.turno_display);
+      btn.append(info, badge);
       btn.addEventListener("click", () => renderizarPessoa(p, "MANUAL"));
       els.listaManual.appendChild(btn);
     });
@@ -360,16 +418,29 @@
   function adicionarLinhaRegistro(reg) {
     const tr = document.createElement("tr");
     const badgeCls = reg.decisao === "Liberado" ? "badge-ok" : "badge-danger";
-    const atrasoHtml = reg.atraso ? '<span class="badge badge-warning">ATRASO</span>' : "";
-    tr.innerHTML = `
-      <td>${reg.data_hora}</td>
-      <td><strong>${reg.pessoa}</strong></td>
-      <td>-</td>
-      <td>${reg.sentido}</td>
-      <td>${metodoAtual === "FACIAL" ? "Reconhecimento Facial" : "Busca Manual"}</td>
-      <td><span class="badge ${badgeCls}">${reg.decisao}</span></td>
-      <td>${atrasoHtml}</td>
-    `;
+
+    tr.appendChild(criarCelula(reg.data_hora));
+
+    const tdPessoa = document.createElement("td");
+    tdPessoa.appendChild(criarElemento("strong", "", reg.pessoa));
+    tr.appendChild(tdPessoa);
+
+    tr.appendChild(criarCelula("-"));
+    tr.appendChild(criarCelula(reg.sentido));
+    tr.appendChild(
+      criarCelula(metodoAtual === "FACIAL" ? "Reconhecimento Facial" : "Busca Manual")
+    );
+
+    const tdDecisao = document.createElement("td");
+    tdDecisao.appendChild(criarElemento("span", `badge ${badgeCls}`, reg.decisao));
+    tr.appendChild(tdDecisao);
+
+    const tdAtraso = document.createElement("td");
+    if (reg.atraso) {
+      tdAtraso.appendChild(criarElemento("span", "badge badge-warning", "ATRASO"));
+    }
+    tr.appendChild(tdAtraso);
+
     els.tabelaRegistros.prepend(tr);
   }
 
@@ -510,6 +581,18 @@
     }
   });
 
+  if (els.btnBarcodeConsultar) {
+    els.btnBarcodeConsultar.addEventListener("click", consultarCodigoBarras);
+  }
+  if (els.barcodeInput) {
+    els.barcodeInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        consultarCodigoBarras();
+      }
+    });
+  }
+
   els.btnBuscarManual.addEventListener("click", buscarManual);
   els.inputBuscaManual.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
@@ -539,4 +622,7 @@
   }
 
   iniciarCamera();
+  if (els.barcodeInput) {
+    els.barcodeInput.focus();
+  }
 })();

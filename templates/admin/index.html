@@ -1,0 +1,56 @@
+{% extends 'admin/base.html' %}
+
+{% load i18n %}
+
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title|default:_('Django site admin') }}{% endblock %}
+
+{% block branding %}
+    {% include "unfold/helpers/site_branding.html" %}
+{% endblock %}
+
+{% block content %}
+    <div class="ifnmg-quick-bar">
+        <div>
+            <strong style="color:#006128;font-size:1rem;">Resumo do Dia na Portaria</strong>
+            <div style="font-size:0.84rem;color:#475569;">
+                Acompanhamento em tempo real de entradas, saídas, atrasos e solicitações pendentes.
+            </div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:0.5rem;">
+            <a href="{% url 'portaria:tela_portaria' %}" class="ifnmg-btn-verde">Abrir Portaria</a>
+            <a href="{% url 'portaria:painel_administrativo' %}" class="ifnmg-btn-verde">Painel &amp; Perfis</a>
+            <a href="{% url 'portaria:historico' %}" class="ifnmg-btn-vermelho">Histórico &amp; CSV</a>
+        </div>
+    </div>
+
+    {% if kpis_dia %}
+    <div class="ifnmg-kpis-grid">
+        <div class="ifnmg-kpi-card">
+            <div class="ifnmg-kpi-num">{{ kpis_dia.entradas_hoje }}</div>
+            <div class="ifnmg-kpi-label">Entradas hoje</div>
+        </div>
+        <div class="ifnmg-kpi-card">
+            <div class="ifnmg-kpi-num">{{ kpis_dia.saidas_hoje }}</div>
+            <div class="ifnmg-kpi-label">Saídas hoje</div>
+        </div>
+        <div class="ifnmg-kpi-card alerta">
+            <div class="ifnmg-kpi-num">{{ kpis_dia.atrasos_hoje }}</div>
+            <div class="ifnmg-kpi-label">Atrasos hoje</div>
+        </div>
+        <div class="ifnmg-kpi-card alerta">
+            <div class="ifnmg-kpi-num">{{ kpis_dia.saidas_pendentes }}</div>
+            <div class="ifnmg-kpi-label">Saídas pendentes</div>
+        </div>
+        <div class="ifnmg-kpi-card">
+            <div class="ifnmg-kpi-num">{{ kpis_dia.pessoas_ativas }}</div>
+            <div class="ifnmg-kpi-label">Pessoas ativas</div>
+        </div>
+        <div class="ifnmg-kpi-card">
+            <div class="ifnmg-kpi-num">{{ kpis_dia.com_biometria }}</div>
+            <div class="ifnmg-kpi-label">Biometria facial ativa</div>
+        </div>
+    </div>
+    {% endif %}
+
+    {% include "unfold/helpers/dashboard_default.html" %}
+{% endblock %}

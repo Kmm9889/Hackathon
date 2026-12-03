@@ -1,10 +1,50 @@
 /* Ajustes visuais IFNMG no Django Unfold (verde #007a33 + acento vermelho #cc1f2f) */
-body {
+:root {
+  --ifnmg-verde: #007a33;
+  --ifnmg-verde-escuro: #006128;
+  --ifnmg-vermelho: #cc1f2f;
+}
+
+body,
+input,
+select,
+textarea,
+button {
   font-family: "Segoe UI", Roboto, Inter, -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
+a {
+  color: var(--ifnmg-verde-escuro);
+}
+
+#header {
+  border-bottom: 3px solid var(--ifnmg-vermelho);
+}
+
 #nav-sidebar-inner {
-  border-top: 4px solid #cc1f2f;
+  border-top: 4px solid var(--ifnmg-vermelho);
+}
+
+/* Botões primários do Unfold alinhados ao verde institucional */
+.bg-primary-600 {
+  background-color: var(--ifnmg-verde) !important;
+}
+
+.hover\:bg-primary-700:hover {
+  background-color: var(--ifnmg-verde-escuro) !important;
+}
+
+.text-primary-600 {
+  color: var(--ifnmg-verde-escuro) !important;
+}
+
+/* Destaque vermelho para alertas e itens de atenção */
+.border-red-500 {
+  border-color: var(--ifnmg-vermelho) !important;
+}
+
+.text-red-600 {
+  color: var(--ifnmg-vermelho) !important;
 }
 
 .ifnmg-kpis-grid {

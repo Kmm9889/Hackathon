@@ -24,25 +24,25 @@ GRUPO_ALUNO = 'Aluno'
 
 
 def usuario_eh_administrador(user) -> bool:
-    if not user or not user.is_authenticated:
+    if not user or not user.is_authenticated or not user.is_active:
         return False
     return user.is_superuser or user.groups.filter(name=GRUPO_ADMINISTRADOR).exists()
 
 
 def usuario_eh_porteiro(user) -> bool:
-    if not user or not user.is_authenticated:
+    if not user or not user.is_authenticated or not user.is_active:
         return False
     return usuario_eh_administrador(user) or user.groups.filter(name=GRUPO_PORTEIRO).exists()
 
 
 def usuario_eh_funcionario(user) -> bool:
-    if not user or not user.is_authenticated:
+    if not user or not user.is_authenticated or not user.is_active:
         return False
     return user.groups.filter(name=GRUPO_FUNCIONARIO).exists()
 
 
 def usuario_eh_aluno(user) -> bool:
-    if not user or not user.is_authenticated:
+    if not user or not user.is_authenticated or not user.is_active:
         return False
     return user.groups.filter(name=GRUPO_ALUNO).exists()
 
@@ -82,6 +82,11 @@ def contar_administradores_ativos() -> int:
         .distinct()
         .count()
     )
+
+
+def usuario_pode_exportar_csv(user) -> bool:
+    """Exportação completa do histórico é exclusiva da Administração."""
+    return usuario_eh_administrador(user)
 
 
 def requer_perfil_portaria(view_func):

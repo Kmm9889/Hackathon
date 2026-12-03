@@ -3,12 +3,45 @@
 {% block title %}Histórico de Acessos | IFNMG Face Access{% endblock %}
 
 {% block content %}
-<div class="card">
-  <div class="card-title">
-    <span>Histórico de Acessos e Atrasos</span>
-    <a href="{% url 'portaria:exportar_historico_csv' %}?{{ request.GET.urlencode }}" class="btn btn-primary btn-sm">
+<div class="page-heading">
+  <div>
+    <p class="page-eyebrow">Relatórios</p>
+    <h1>Histórico de Acessos e Atrasos</h1>
+    <p class="page-subtitle">Consulta consolidada de entradas, saídas e ocorrências.</p>
+  </div>
+  {% if pode_exportar %}
+    <a href="{% url 'portaria:exportar_historico_csv' %}?{{ request.GET.urlencode }}" class="btn btn-primary">
       Exportar CSV
     </a>
+  {% endif %}
+</div>
+
+<div class="kpi-grid">
+  <div class="kpi-card">
+    <div class="kpi-value">{{ resumo.total }}</div>
+    <div class="kpi-label">Registros no filtro</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-value">{{ resumo.entradas }}</div>
+    <div class="kpi-label">Entradas</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-value">{{ resumo.saidas }}</div>
+    <div class="kpi-label">Saídas</div>
+  </div>
+  <div class="kpi-card kpi-alert">
+    <div class="kpi-value">{{ resumo.atrasos }}</div>
+    <div class="kpi-label">Atrasos</div>
+  </div>
+  <div class="kpi-card kpi-alert">
+    <div class="kpi-value">{{ resumo.pendentes }}</div>
+    <div class="kpi-label">Saídas pendentes</div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">
+    <span>Filtros do relatório</span>
   </div>
 
   <form method="get" class="grid-2" style="grid-template-columns:repeat(auto-fit, minmax(160px, 1fr));margin-bottom:1rem;">

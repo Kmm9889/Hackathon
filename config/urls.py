@@ -1,12 +1,15 @@
 from django.contrib import admin
 from django.contrib.auth import views as auth_views
 from django.urls import include, path
-from django.views.generic import RedirectView
 
-from portaria.views_auth import CustomLoginView, cadastro_usuario
+from portaria.views_auth import CustomLoginView, cadastro_usuario, redirecionar_login_admin
+
+handler403 = 'portaria.error_views.handler403'
+handler404 = 'portaria.error_views.handler404'
+handler500 = 'portaria.error_views.handler500'
 
 urlpatterns = [
-    path('admin/login/', RedirectView.as_view(pattern_name='login', query_string=True)),
+    path('admin/login/', redirecionar_login_admin, name='admin_login'),
     path('admin/', admin.site.urls),
     path('login/', CustomLoginView.as_view(), name='login'),
     path('cadastro/', cadastro_usuario, name='cadastro'),

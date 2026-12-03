@@ -15,6 +15,22 @@
         </span>
       </div>
 
+      <div class="field-group" style="margin-bottom:0.75rem;">
+        <label for="barcode-input"><strong>Leitura de código de barras (carteirinha)</strong></label>
+        <div class="row-inline">
+          <input
+            type="text"
+            id="barcode-input"
+            class="input"
+            placeholder="Aponte o leitor para o código de barras e aguarde o Enter"
+            autocomplete="off"
+            autofocus
+          />
+          <button type="button" id="btn-barcode-consultar" class="btn btn-primary">Consultar</button>
+        </div>
+        <small class="muted">O leitor USB preenche o código e envia Enter automaticamente.</small>
+      </div>
+
       <div class="sentido-toggle">
         <button type="button" id="btn-sentido-entrada" class="sentido-btn active-entrada" data-sentido="ENTRADA">
           ↓ ENTRADA NO CAMPUS
@@ -299,6 +315,7 @@
     urls: {
       identificar: "{% url 'portaria:api_identificar_rosto' %}",
       buscar: "{% url 'portaria:api_buscar_pessoa' %}",
+      buscarCodigo: "{% url 'portaria:api_buscar_codigo_barras' %}",
       detalheBase: "/api/pessoa/",
       registrarAcesso: "{% url 'portaria:api_registrar_acesso' %}",
       registrarVisitante: "{% url 'portaria:api_registrar_visitante' %}",

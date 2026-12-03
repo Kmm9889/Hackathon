@@ -1,5 +1,7 @@
 import csv
+import io
 import json
+import logging
 from datetime import datetime
 
 from django.conf import settings
@@ -39,8 +41,9 @@ from portaria.permissions import (
     requer_perfil_portaria,
     usuario_eh_administrador,
     usuario_eh_porteiro,
+    usuario_pode_exportar_csv,
 )
-from portaria.services.auditoria import registrar_log_biometrico
+from portaria.services.auditoria import obter_ip_cliente, registrar_log_biometrico
 from portaria.services.facial import (
     carregar_imagem_bytes,
     decodificar_imagem_base64,
@@ -50,6 +53,15 @@ from portaria.services.facial import (
 from portaria.services.regras import avaliar_horario_acesso, expirar_solicitacoes_vencidas
 from portaria.services.whatsapp import WhatsAppService
 
+try:
+    import barcode
+    from barcode.writer import ImageWriter
+except Exception:  # pragma: no cover - dependência opcional em runtime degradado
+    barcode = None
+    ImageWriter = None
+
+logger = logging.getLogger('portaria.security')
+
 
 def _json_body(request) -> dict:
     if not request.body:
@@ -58,6 +70,33 @@ def _json_body(request) -> dict:
         return json.loads(request.body.decode('utf-8'))
     except (ValueError, UnicodeDecodeError):
         return {}
+
+
+def _gerar_barcode_png(codigo: str) -> bytes:
+    if barcode is None or ImageWriter is None:
+        raise RuntimeError('Biblioteca de código de barras indisponível.')
+    buffer = io.BytesIO()
+    code128 = barcode.get('code128', str(codigo), writer=ImageWriter())
+    code128.write(
+        buffer,
+        options={
+            'module_height': 12.0,
+            'module_width': 0.35,
+            'font_size': 10,
+            'text_distance': 4.0,
+            'quiet_zone': 3.0,
+            'write_text': True,
+        },
+    )
+    return buffer.getvalue()
+
+
+def _csv_seguro(valor) -> str:
+    """Evita injeção de fórmulas quando o CSV é aberto no Excel/LibreOffice."""
+    texto = '' if valor is None else str(valor)
+    if texto.lstrip().startswith(('=', '+', '-', '@')):
+        return "'" + texto
+    return texto
 
 
 def _serializar_solicitacao(solicitacao: SolicitacaoSaida | None) -> dict | None:
@@ -78,7 +117,12 @@ def _serializar_solicitacao(solicitacao: SolicitacaoSaida | None) -> dict | None
             else None
         ),
         'envio_whatsapp_sucesso': solicitacao.envio_whatsapp_sucesso,
-        'erro_envio': solicitacao.erro_envio,
+        # O detalhe técnico fica no banco/log; a API devolve só um aviso simples.
+        'erro_envio': (
+            'Falha ao enviar a mensagem pelo WhatsApp.'
+            if solicitacao.erro_envio and not solicitacao.envio_whatsapp_sucesso
+            else ''
+        ),
         'responsavel_nome': solicitacao.responsavel.nome if solicitacao.responsavel else '',
         'responsavel_telefone': solicitacao.responsavel.telefone if solicitacao.responsavel else '',
     }
@@ -143,6 +187,27 @@ def inicio(request):
 @login_required
 def meus_dados(request):
     """Área restrita ao usuário autenticado: exibe somente seus próprios dados e registros."""
+    pessoa_id_param = (request.GET.get('pessoa_id') or '').strip()
+    if pessoa_id_param:
+        pessoa_propria = Pessoa.objects.filter(usuario=request.user).only('id').first()
+        id_proprio = str(pessoa_propria.id) if pessoa_propria else ''
+        if pessoa_id_param != id_proprio:
+            logger.warning(
+                'Tentativa de acesso a dados de outra pessoa: user_id=%s path=%s ip=%s',
+                request.user.id,
+                request.get_full_path(),
+                obter_ip_cliente(request),
+            )
+            registrar_log_biometrico(
+                request.user,
+                pessoa=None,
+                acao='ACESSO_NEGADO_DADOS',
+                detalhes=f'Tentativa de acessar dados de outra pessoa: pessoa_id={pessoa_id_param[:40]}',
+                request=request,
+            )
+            messages.warning(request, 'Você não tem acesso a essa área.')
+            return redirect('portaria:meus_dados')
+
     pessoa = (
         Pessoa.objects.filter(usuario=request.user)
         .prefetch_related('responsaveis', 'veiculos')
@@ -214,15 +279,40 @@ def foto_pessoa(request, pessoa_id: int):
         raise PermissionDenied('Você não tem permissão para visualizar a foto de outra pessoa.')
     if not pessoa.foto:
         raise Http404('Foto não cadastrada.')
-    if not eh_dono and request.GET.get('inline') != '1':
+    if not eh_dono:
         registrar_log_biometrico(
             request.user,
             pessoa=pessoa,
             acao='VISUALIZAR_FOTO',
-            detalhes='Visualização direta de foto biométrica de outra pessoa.',
+            detalhes='Visualização de foto biométrica de outra pessoa.',
             request=request,
         )
     return FileResponse(pessoa.foto.open('rb'), content_type='image/jpeg')
+
+
+@login_required
+@require_GET
+def barcode_pessoa(request, pessoa_id: int):
+    pessoa = get_object_or_404(Pessoa, pk=pessoa_id)
+    eh_dono = pessoa.usuario_id is not None and pessoa.usuario_id == request.user.id
+    if not eh_dono and not usuario_eh_porteiro(request.user):
+        raise PermissionDenied('Você não tem permissão para visualizar o código de barras.')
+    if not pessoa.codigo_barras:
+        raise Http404('Código de barras não cadastrado.')
+
+    try:
+        png = _gerar_barcode_png(pessoa.codigo_barras)
+    except Exception:
+        logger.exception(
+            'Falha ao gerar código de barras: pessoa_id=%s user_id=%s',
+            pessoa.id,
+            request.user.id,
+        )
+        return HttpResponse('Não foi possível gerar o código de barras.', status=500)
+
+    resposta = HttpResponse(png, content_type='image/png')
+    resposta['Content-Disposition'] = f'inline; filename="codigo-barras-{pessoa.pk}.png"'
+    return resposta
 
 
 @requer_perfil_portaria
@@ -299,6 +389,51 @@ def api_buscar_pessoa(request):
 
     resultados = [_serializar_pessoa_para_portaria(p, sentido) for p in pessoas]
     return JsonResponse({'resultados': resultados})
+
+
+@requer_perfil_portaria
+@require_POST
+def api_buscar_por_codigo_barras(request):
+    data = _json_body(request)
+    codigo = (data.get('codigo') or '').strip()
+    sentido = data.get('sentido', SentidoAcesso.ENTRADA)
+    if sentido not in (SentidoAcesso.ENTRADA, SentidoAcesso.SAIDA):
+        sentido = SentidoAcesso.ENTRADA
+
+    if not codigo:
+        return JsonResponse(
+            {'ok': False, 'erro': 'Informe o código de barras para consulta.'},
+            status=400,
+        )
+
+    pessoa = (
+        Pessoa.objects.filter(codigo_barras=codigo, ativo=True)
+        .prefetch_related('responsaveis', 'veiculos')
+        .first()
+    )
+    registrar_log_biometrico(
+        request.user,
+        pessoa=pessoa,
+        acao='LEITURA_CODIGO_BARRAS',
+        detalhes=(
+            f'Leitura de código "{codigo[:64]}": '
+            + (f'pessoa={pessoa.nome} (id={pessoa.pk})' if pessoa else 'não encontrado')
+        ),
+        request=request,
+    )
+
+    if not pessoa:
+        return JsonResponse(
+            {
+                'ok': False,
+                'erro': 'Código de barras não encontrado. Verifique o código e tente novamente.',
+            },
+            status=404,
+        )
+
+    return JsonResponse(
+        {'ok': True, 'pessoa': _serializar_pessoa_para_portaria(pessoa, sentido)}
+    )
 
 
 @requer_perfil_portaria
@@ -595,14 +730,20 @@ def _filtrar_historico(request):
 @requer_perfil_portaria
 def historico_acessos(request):
     qs, filtros = _filtrar_historico(request)
-    if any(filtros.values()):
-        registrar_log_biometrico(
-            request.user,
-            pessoa=None,
-            acao='CONSULTA_HISTORICO',
-            detalhes=f'Consulta ao histórico completo com filtros: {filtros}',
-            request=request,
-        )
+    registrar_log_biometrico(
+        request.user,
+        pessoa=None,
+        acao='CONSULTA_HISTORICO',
+        detalhes=f'Consulta ao histórico completo. Filtros: {filtros}',
+        request=request,
+    )
+    resumo = {
+        'total': qs.count(),
+        'entradas': qs.filter(sentido=SentidoAcesso.ENTRADA).count(),
+        'saidas': qs.filter(sentido=SentidoAcesso.SAIDA).count(),
+        'atrasos': qs.filter(atraso=True).count(),
+        'pendentes': SolicitacaoSaida.objects.filter(status=StatusSolicitacao.PENDENTE).count(),
+    }
     paginator = Paginator(qs, 25)
     page_obj = paginator.get_page(request.GET.get('page'))
     return render(
@@ -613,11 +754,13 @@ def historico_acessos(request):
             'filtros': filtros,
             'tipos': TipoPessoa.choices,
             'eh_admin': usuario_eh_administrador(request.user),
+            'pode_exportar': usuario_pode_exportar_csv(request.user),
+            'resumo': resumo,
         },
     )
 
 
-@requer_perfil_portaria
+@requer_perfil_administrador
 def exportar_historico_csv(request):
     qs, filtros = _filtrar_historico(request)
     registrar_log_biometrico(
@@ -658,10 +801,10 @@ def exportar_historico_csv(request):
         writer.writerow(
             [
                 timezone.localtime(reg.data_hora).strftime('%d/%m/%Y %H:%M:%S'),
-                reg.pessoa.nome,
+                _csv_seguro(reg.pessoa.nome),
                 reg.pessoa.get_tipo_display(),
-                reg.pessoa.matricula or reg.pessoa.documento or '',
-                reg.pessoa.curso,
+                _csv_seguro(reg.pessoa.matricula or reg.pessoa.documento or ''),
+                _csv_seguro(reg.pessoa.curso),
                 reg.pessoa.get_turno_display(),
                 reg.pessoa.get_modalidade_display(),
                 reg.get_sentido_display(),
@@ -669,10 +812,10 @@ def exportar_historico_csv(request):
                 reg.get_decisao_display(),
                 'Sim' if reg.atraso else 'Não',
                 'Sim' if reg.fora_do_horario else 'Não',
-                reg.veiculo.placa if reg.veiculo else '',
-                reg.destino,
-                reg.porteiro.username if reg.porteiro else '',
-                reg.observacao,
+                _csv_seguro(reg.veiculo.placa if reg.veiculo else ''),
+                _csv_seguro(reg.destino),
+                _csv_seguro(reg.porteiro.username if reg.porteiro else ''),
+                _csv_seguro(reg.observacao),
             ]
         )
 
@@ -680,6 +823,7 @@ def exportar_historico_csv(request):
 
 
 @requer_perfil_administrador
+@require_http_methods(['GET', 'POST'])
 def painel_administrativo(request):
     expirar_solicitacoes_vencidas()
     hoje = timezone.localdate()
@@ -697,6 +841,11 @@ def painel_administrativo(request):
                 messages.success(request, 'Regra de horário cadastrada com sucesso.')
                 return redirect('portaria:painel_administrativo')
             messages.error(request, 'Verifique os campos da regra de horário.')
+            logger.info(
+                'Painel: regra de horário inválida. user=%s erros=%s',
+                request.user.pk,
+                form_regra.errors.as_json(),
+            )
         elif acao == 'gerar_encoding':
             pessoa_id = request.POST.get('pessoa_id')
             pessoa = get_object_or_404(Pessoa, pk=pessoa_id)
@@ -711,6 +860,12 @@ def painel_administrativo(request):
                 )
                 messages.success(request, f'{pessoa.nome}: {msg}')
             else:
+                logger.warning(
+                    'Painel: falha ao gerar encoding. user=%s pessoa=%s motivo=%s',
+                    request.user.pk,
+                    pessoa.pk,
+                    msg,
+                )
                 messages.warning(request, f'{pessoa.nome}: {msg}')
             return redirect('portaria:painel_administrativo')
         elif acao == 'criar_grupo':
@@ -729,6 +884,11 @@ def painel_administrativo(request):
                 messages.success(request, f'Perfil "{grupo.name}" salvo com sucesso!')
                 return redirect('portaria:painel_administrativo')
             messages.error(request, 'Informe um nome válido para o perfil.')
+            logger.info(
+                'Painel: perfil inválido. user=%s erros=%s',
+                request.user.pk,
+                form_grupo.errors.as_json(),
+            )
         elif acao == 'atualizar_grupo':
             grupo_id = request.POST.get('grupo_id')
             grupo = get_object_or_404(Group, pk=grupo_id)
@@ -752,7 +912,7 @@ def painel_administrativo(request):
 
             admin_group, _ = Group.objects.get_or_create(name=GRUPO_ADMINISTRADOR)
             era_admin = usuario_eh_administrador(alvo)
-            continuara_admin = dar_admin or any(g.id == admin_group.id for g in novos_grupos)
+            continuara_admin = dar_admin
 
             if era_admin and not continuara_admin:
                 total_admins = contar_administradores_ativos()
@@ -769,9 +929,11 @@ def painel_administrativo(request):
                     )
                     return redirect('portaria:painel_administrativo')
 
-            if dar_admin and admin_group not in novos_grupos:
-                novos_grupos.append(admin_group)
-            elif not dar_admin:
+            # O checkbox "Administração" é a fonte da verdade para o perfil de direção.
+            if dar_admin:
+                if admin_group not in novos_grupos:
+                    novos_grupos.append(admin_group)
+            else:
                 novos_grupos = [g for g in novos_grupos if g.id != admin_group.id]
 
             alvo.groups.set(novos_grupos)
@@ -797,12 +959,17 @@ def painel_administrativo(request):
     regras = RegraAcesso.objects.all()
     logs_lgpd = LogConsultaBiometrica.objects.select_related('usuario', 'pessoa')[:20]
     solicitacoes = SolicitacaoSaida.objects.select_related('aluno', 'responsavel')[:10]
-    grupos = Group.objects.prefetch_related('permissions').order_by('name')
-    usuarios = User.objects.prefetch_related('groups', 'pessoa').order_by('email', 'username')
+    grupos = list(Group.objects.prefetch_related('permissions').order_by('name'))
+    for grupo in grupos:
+        grupo.perm_ids = set(grupo.permissions.values_list('id', flat=True))
+    usuarios = list(User.objects.prefetch_related('groups', 'pessoa').order_by('email', 'username'))
+    for usuario in usuarios:
+        usuario.eh_admin = usuario_eh_administrador(usuario)
+        usuario.grupo_ids = set(usuario.groups.values_list('id', flat=True))
     permissoes_disponiveis = (
         Permission.objects.filter(content_type__app_label__in=['portaria', 'auth'])
         .select_related('content_type')
-        .order_by('content_type__model', 'codename')
+        .order_by('content_type__app_label', 'content_type__model', 'codename')
     )
 
     registros_hoje = RegistroAcesso.objects.filter(data_hora__date=hoje)
@@ -815,6 +982,7 @@ def painel_administrativo(request):
         'atrasos_hoje': registros_hoje.filter(atraso=True).count(),
         'visitantes_hoje': registros_hoje.filter(pessoa__tipo=TipoPessoa.VISITANTE).count(),
         'solicitacoes_pendentes': SolicitacaoSaida.objects.filter(status=StatusSolicitacao.PENDENTE).count(),
+        'saidas_pendentes': SolicitacaoSaida.objects.filter(status=StatusSolicitacao.PENDENTE).count(),
     }
 
     return render(

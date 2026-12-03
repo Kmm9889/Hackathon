@@ -107,16 +107,29 @@ class WhatsAppService:
                 return {'ok': True, 'modo': 'producao', 'message_id': msg_id}
 
             erro = data.get('error', {}).get('message') or f'HTTP {resp.status_code}'
+            logger.warning(
+                'Falha ao enviar WhatsApp: status=%s detalhe=%s',
+                resp.status_code,
+                str(erro)[:500],
+            )
             solicitacao.envio_whatsapp_sucesso = False
-            solicitacao.erro_envio = erro
+            solicitacao.erro_envio = str(erro)[:255]
             solicitacao.save(update_fields=['envio_whatsapp_sucesso', 'erro_envio'])
-            return {'ok': False, 'modo': 'erro', 'mensagem': erro}
+            return {
+                'ok': False,
+                'modo': 'erro',
+                'mensagem': 'Não foi possível enviar a mensagem pelo WhatsApp. Tente novamente.',
+            }
         except Exception as exc:
             logger.exception('Erro ao enviar mensagem WhatsApp')
             solicitacao.envio_whatsapp_sucesso = False
-            solicitacao.erro_envio = str(exc)
+            solicitacao.erro_envio = str(exc)[:255]
             solicitacao.save(update_fields=['envio_whatsapp_sucesso', 'erro_envio'])
-            return {'ok': False, 'modo': 'erro', 'mensagem': str(exc)}
+            return {
+                'ok': False,
+                'modo': 'erro',
+                'mensagem': 'Não foi possível enviar a mensagem pelo WhatsApp. Tente novamente.',
+            }
 
     @classmethod
     def enviar_aviso_responsavel(cls, pessoa: Pessoa, evento: str, horario_str: str) -> dict:
@@ -167,10 +180,23 @@ class WhatsAppService:
             resp = requests.post(cls._endpoint(), headers=cls._headers(), json=payload, timeout=10)
             if resp.ok:
                 return {'ok': True, 'modo': 'producao'}
-            return {'ok': False, 'modo': 'erro', 'mensagem': resp.text}
-        except Exception as exc:
+            logger.warning(
+                'Falha ao enviar aviso WhatsApp: status=%s detalhe=%s',
+                resp.status_code,
+                resp.text[:500],
+            )
+            return {
+                'ok': False,
+                'modo': 'erro',
+                'mensagem': 'Não foi possível enviar o aviso pelo WhatsApp.',
+            }
+        except Exception:
             logger.exception('Erro ao enviar aviso automático WhatsApp')
-            return {'ok': False, 'modo': 'erro', 'mensagem': str(exc)}
+            return {
+                'ok': False,
+                'modo': 'erro',
+                'mensagem': 'Não foi possível enviar o aviso pelo WhatsApp.',
+            }
 
     @staticmethod
     def verificar_assinatura_webhook(raw_body: bytes, signature_header: str) -> bool:

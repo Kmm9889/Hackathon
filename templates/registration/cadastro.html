@@ -1,0 +1,57 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Criar conta | IFNMG Face Access{% endblock %}
+
+{% block content %}
+<div class="login-shell">
+  <section class="login-hero">
+    <img src="{% static 'portaria/ifnmg-logo.svg' %}" alt="Logo IFNMG" class="login-hero-logo" />
+    <p class="login-eyebrow">Instituto Federal do Norte de Minas Gerais</p>
+    <h1>Crie sua conta institucional</h1>
+    <p>
+      O cadastro é destinado a alunos, professores e servidores do IFNMG.
+      Se você já possui matrícula/SIAPE ou e-mail cadastrado pela instituição,
+      informe-os para vincular automaticamente seu histórico.
+    </p>
+    <ul class="login-features">
+      <li>Somente e-mails com domínio institucional</li>
+      <li>Todo novo cadastro inicia com o perfil <strong>Aluno</strong></li>
+      <li>Sem acesso administrativo automático</li>
+    </ul>
+  </section>
+
+  <section class="login-card card">
+    <div class="login-card-head">
+      <span class="login-pill">Novo acesso</span>
+      <h2>Cadastro</h2>
+      <p>Preencha seus dados. A administração pode ajustar seu perfil depois.</p>
+    </div>
+
+    {% if form.non_field_errors %}
+      <div class="alert-box alert-danger">
+        {% for error in form.non_field_errors %}{{ error }}{% endfor %}
+      </div>
+    {% endif %}
+
+    <form method="post" class="login-form" enctype="multipart/form-data">
+      {% csrf_token %}
+      {% for field in form %}
+        <div class="field-group">
+          <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+          {{ field }}
+          {% if field.help_text %}<small class="field-help">{{ field.help_text }}</small>{% endif %}
+          {% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+        </div>
+      {% endfor %}
+
+      <button type="submit" class="btn btn-primary btn-lg btn-block">Criar conta</button>
+    </form>
+
+    <div class="login-links">
+      <a href="{% url 'login' %}">Já tenho conta — entrar</a>
+      <a href="{% url 'password_reset' %}">Esqueci minha senha</a>
+    </div>
+  </section>
+</div>
+{% endblock %}

@@ -4,6 +4,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import LoginView
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils.http import urlencode
 
 from portaria.forms import CadastroUsuarioForm, EmailAuthenticationForm
 from portaria.permissions import (
@@ -29,6 +30,9 @@ class CustomLoginView(LoginView):
     def get_success_url(self):
         redirect_to = self.get_redirect_url()
         user = self.request.user
+        # Evita laço quando o usuário já autenticado cai em /admin/login/.
+        if redirect_to and redirect_to.startswith('/admin/login'):
+            redirect_to = None
         if redirect_to:
             if redirect_to.startswith(('/admin', '/painel')) and not usuario_eh_administrador(user):
                 return reverse(obter_url_destino_usuario(user))
@@ -36,6 +40,13 @@ class CustomLoginView(LoginView):
                 return reverse(obter_url_destino_usuario(user))
             return redirect_to
         return reverse(obter_url_destino_usuario(user))
+
+
+def redirecionar_login_admin(request):
+    """O login do Django Admin usa a mesma página unificada do sistema."""
+    if request.user.is_authenticated:
+        return redirect(obter_url_destino_usuario(request.user))
+    return redirect(f"{reverse('login')}?{urlencode({'next': '/admin/'})}")
 
 
 @login_required
@@ -48,7 +59,7 @@ def cadastro_usuario(request):
         return redirect(obter_url_destino_usuario(request.user))
 
     if request.method == 'POST':
-        form = CadastroUsuarioForm(request.POST)
+        form = CadastroUsuarioForm(request.POST, request.FILES)
         if form.is_valid():
             user = form.save()
             login(request, user, backend='portaria.auth_backend.EmailInstitutionalBackend')
