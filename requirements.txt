@@ -1,0 +1,11 @@
+Django>=6.0,<7.0
+django-unfold>=0.111.0
+pillow>=11.0
+numpy>=2.0
+opencv-python-headless>=4.10
+python-dotenv>=1.0
+requests>=2.32
+dj-database-url>=2.3
+psycopg[binary]>=3.2
+deepface>=0.0.95
+tf-keras>=2.18

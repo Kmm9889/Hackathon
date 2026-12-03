@@ -1,0 +1,60 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{% block title %}IFNMG Face Access{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'portaria/styles.css' %}" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="{% url 'portaria:tela_portaria' %}">
+      <span class="brand-dot"></span>
+      <span>IFNMG Face Access • Campus Pirapora</span>
+    </a>
+
+    {% if user.is_authenticated %}
+    <nav class="nav-links">
+      <a href="{% url 'portaria:tela_portaria' %}" class="{% if request.resolver_match.url_name == 'tela_portaria' %}active{% endif %}">
+        Portaria
+      </a>
+      <a href="{% url 'portaria:historico' %}" class="{% if request.resolver_match.url_name == 'historico' %}active{% endif %}">
+        Histórico & CSV
+      </a>
+      {% if eh_admin or user.is_superuser %}
+      <a href="{% url 'portaria:painel_administrativo' %}" class="{% if request.resolver_match.url_name == 'painel_administrativo' %}active{% endif %}">
+        Painel Admin
+      </a>
+      {% endif %}
+      {% if user.is_staff %}
+      <a href="{% url 'admin:index' %}">Django Admin</a>
+      {% endif %}
+    </nav>
+
+    <div class="user-box">
+      <span>Operador: <strong>{{ user.username }}</strong></span>
+      <form method="post" action="{% url 'logout' %}" style="margin:0;">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-outline btn-sm">Sair</button>
+      </form>
+    </div>
+    {% endif %}
+  </header>
+
+  <main class="container">
+    {% if messages %}
+      {% for message in messages %}
+        <div class="alert-box {% if message.tags == 'success' %}alert-ok{% elif message.tags == 'warning' %}alert-warning{% else %}alert-danger{% endif %}">
+          {{ message }}
+        </div>
+      {% endfor %}
+    {% endif %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <div id="toast" class="toast"></div>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

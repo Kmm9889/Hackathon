@@ -1,0 +1,312 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Portaria | IFNMG Face Access{% endblock %}
+
+{% block content %}
+<div class="grid-portaria">
+  <!-- COLUNA ESQUERDA: CÂMERA, BUSCA MANUAL E VISITANTE -->
+  <div>
+    <div class="card">
+      <div class="card-title">
+        <span>1. Controle de Câmera e Identificação</span>
+        <span class="badge {% if whatsapp_enabled %}badge-ok{% else %}badge-warning{% endif %}">
+          {% if whatsapp_enabled %}WhatsApp Cloud Ativo{% else %}WhatsApp Simulação Local{% endif %}
+        </span>
+      </div>
+
+      <div class="sentido-toggle">
+        <button type="button" id="btn-sentido-entrada" class="sentido-btn active-entrada" data-sentido="ENTRADA">
+          ↓ ENTRADA NO CAMPUS
+        </button>
+        <button type="button" id="btn-sentido-saida" class="sentido-btn" data-sentido="SAIDA">
+          ↑ SAÍDA DO CAMPUS
+        </button>
+      </div>
+
+      <div class="tabs">
+        <button type="button" class="tab-btn active" data-tab="tab-camera">Câmera Facial</button>
+        <button type="button" class="tab-btn" data-tab="tab-manual">Plano B: Busca Manual</button>
+        <button type="button" class="tab-btn" data-tab="tab-visitante">Visitante & Veículo</button>
+      </div>
+
+      <!-- TAB CAMERA -->
+      <div id="tab-camera">
+        <div class="camera-box">
+          <video id="camera-video" autoplay playsinline muted></video>
+          <div class="camera-overlay">
+            <span id="camera-status" class="camera-status-pill">Iniciando câmera...</span>
+            <span id="auto-status" class="camera-status-pill hidden">Auto: 3s</span>
+          </div>
+        </div>
+        <canvas id="camera-canvas" class="hidden"></canvas>
+
+        <div class="row-inline" style="justify-content:space-between;">
+          <div class="row-inline">
+            <button type="button" id="btn-capturar" class="btn btn-primary">
+              Capturar e Identificar
+            </button>
+            <button type="button" id="btn-toggle-camera" class="btn btn-outline btn-sm">
+              Reiniciar Câmera
+            </button>
+          </div>
+          <label style="display:flex;align-items:center;gap:0.4rem;font-size:0.86rem;cursor:pointer;">
+            <input type="checkbox" id="chk-auto-scan" />
+            Leitura contínua (3s)
+          </label>
+        </div>
+      </div>
+
+      <!-- TAB BUSCA MANUAL -->
+      <div id="tab-manual" class="hidden">
+        <div class="field-group">
+          <label for="input-busca-manual">Buscar por nome, matrícula, SIAPE ou documento</label>
+          <div class="row-inline">
+            <input
+              type="text"
+              id="input-busca-manual"
+              class="input"
+              style="flex:1;"
+              placeholder="Ex: Lucas, 2025101001, Marcos..."
+            />
+            <button type="button" id="btn-buscar-manual" class="btn btn-primary">Buscar</button>
+          </div>
+        </div>
+        <div id="lista-resultados-manual" class="search-results">
+          <p style="color:var(--text-muted);font-size:0.86rem;margin:0;">
+            Digite ao menos 2 caracteres para localizar rapidamente quando a câmera falhar.
+          </p>
+        </div>
+      </div>
+
+      <!-- TAB VISITANTE & VEÍCULO -->
+      <div id="tab-visitante" class="hidden">
+        <form id="form-visitante">
+          <div class="grid-2">
+            <div class="field-group">
+              <label for="vis-nome">Nome completo *</label>
+              <input type="text" id="vis-nome" class="input" required placeholder="Ex: Maria Clara Nunes" />
+            </div>
+            <div class="field-group">
+              <label for="vis-documento">Documento (RG/CPF) *</label>
+              <input type="text" id="vis-documento" class="input" required placeholder="Ex: MG-15.222.333" />
+            </div>
+          </div>
+          <div class="field-group">
+            <label for="vis-destino">Destino / Setor / Pessoa procurada *</label>
+            <input type="text" id="vis-destino" class="input" required placeholder="Ex: Secretaria Acadêmica / Direção" />
+          </div>
+          <div class="grid-2">
+            <div class="field-group">
+              <label for="vis-placa">Placa do veículo (opcional)</label>
+              <input type="text" id="vis-placa" class="input" placeholder="Ex: ABC1D23" maxlength="10" />
+            </div>
+            <div class="field-group">
+              <label for="vis-modelo">Modelo do veículo (opcional)</label>
+              <input type="text" id="vis-modelo" class="input" placeholder="Ex: Onix Prata" />
+            </div>
+          </div>
+          <div class="field-group">
+            <label for="vis-obs">Observação</label>
+            <input type="text" id="vis-obs" class="input" placeholder="Crachá entregue, acompanhado, etc." />
+          </div>
+          <div class="row-inline">
+            <button type="button" id="btn-vis-liberar" class="btn btn-success">Liberar Visitante</button>
+            <button type="button" id="btn-vis-negar" class="btn btn-danger">Negar Visitante</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- COLUNA DIREITA: CARD DE DECISÃO DO PORTEIRO -->
+  <div>
+    <div class="card">
+      <div class="card-title">
+        <span>2. Decisão do Porteiro (Controle Humano)</span>
+        <span id="badge-metodo" class="badge badge-neutral">Aguardando</span>
+      </div>
+
+      <div id="estado-vazio" style="padding:2rem 1rem;text-align:center;color:var(--text-muted);">
+        <p style="margin:0 0 0.5rem;font-weight:600;color:var(--text);">
+          Nenhuma pessoa selecionada no momento.
+        </p>
+        <p style="margin:0;font-size:0.9rem;">
+          Capture um rosto pela câmera ou utilize a aba <strong>Plano B: Busca Manual</strong>.
+        </p>
+      </div>
+
+      <div id="estado-nao-reconhecido" class="hidden">
+        <div class="alert-box alert-danger">
+          <strong>Rosto não reconhecido!</strong><br />
+          <span id="msg-nao-reconhecido">Não houve correspondência na base biométrica.</span>
+        </div>
+        <div class="row-inline">
+          <button type="button" id="btn-ir-manual" class="btn btn-primary">Usar Busca Manual</button>
+          <button type="button" id="btn-ir-visitante" class="btn btn-outline">Registrar como Visitante</button>
+        </div>
+      </div>
+
+      <div id="painel-pessoa" class="hidden">
+        <div class="person-header">
+          <img id="pessoa-foto" class="person-photo" src="" alt="Foto" />
+          <div style="flex:1;">
+            <div class="row-inline" style="margin-bottom:0.25rem;">
+              <h2 id="pessoa-nome" style="margin:0;font-size:1.2rem;"></h2>
+              <span id="pessoa-tipo-badge" class="badge badge-info"></span>
+              <span id="pessoa-menor-badge" class="badge badge-warning hidden">Menor de idade</span>
+              <span id="pessoa-confianca-badge" class="badge badge-ok hidden"></span>
+            </div>
+            <div style="font-size:0.88rem;color:var(--text-muted);">
+              <strong>Matrícula/ID:</strong> <span id="pessoa-matricula">-</span> •
+              <strong>Curso/Setor:</strong> <span id="pessoa-curso">-</span><br />
+              <strong>Modalidade:</strong> <span id="pessoa-modalidade">-</span> •
+              <strong>Turno:</strong> <span id="pessoa-turno">-</span>
+            </div>
+          </div>
+        </div>
+
+        <div id="box-avaliacao" class="alert-box alert-ok">
+          <strong id="avaliacao-titulo">Status de Autorização</strong>
+          <div id="avaliacao-regra" style="font-size:0.82rem;margin-top:0.15rem;"></div>
+          <ul id="avaliacao-alertas" style="margin:0.4rem 0 0 1.1rem;padding:0;"></ul>
+        </div>
+
+        <!-- BLOCO DE AUTORIZAÇÃO DE SAÍDA DE MENOR (WHATSAPP) -->
+        <div id="box-saida-menor" class="card hidden" style="background:var(--surface-alt);margin-bottom:0.85rem;">
+          <div class="card-title" style="font-size:0.95rem;margin-bottom:0.5rem;">
+            <span>Autorização de Saída — Aluno Menor (WhatsApp)</span>
+            <span id="sol-status-badge" class="badge badge-neutral">Sem solicitação</span>
+          </div>
+
+          <div id="sol-responsavel-info" style="font-size:0.84rem;color:var(--text-muted);margin-bottom:0.6rem;"></div>
+
+          <div id="sol-form-area">
+            <div class="field-group">
+              <label for="input-motivo-saida">Motivo da saída antecipada</label>
+              <div class="row-inline">
+                <input
+                  type="text"
+                  id="input-motivo-saida"
+                  class="input"
+                  style="flex:1;"
+                  placeholder="Ex: Consulta médica / Responsável solicitou"
+                />
+                <button type="button" id="btn-solicitar-whatsapp" class="btn btn-primary btn-sm">
+                  Enviar WhatsApp
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div id="sol-status-area" class="hidden" style="margin-top:0.5rem;font-size:0.88rem;">
+            <div id="sol-status-texto"></div>
+            <div id="sol-timer-texto" style="font-weight:700;margin-top:0.2rem;"></div>
+
+            {% if modo_simulacao_disponivel %}
+            <div id="sol-simulacao-area" class="hidden" style="margin-top:0.65rem;padding-top:0.6rem;border-top:1px dashed #cbd5e1;">
+              <div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:0.35rem;">
+                Simulação local de resposta do responsável (webhook):
+              </div>
+              <div class="row-inline">
+                <button type="button" id="btn-simular-autorizar" class="btn btn-success btn-sm">
+                  Simular: Autorizar
+                </button>
+                <button type="button" id="btn-simular-negar" class="btn btn-danger btn-sm">
+                  Simular: Negar
+                </button>
+              </div>
+            </div>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field-group">
+            <label for="input-placa-acesso">Placa de veículo (opcional)</label>
+            <input type="text" id="input-placa-acesso" class="input" placeholder="Ex: ABC1D23" maxlength="10" />
+          </div>
+          <div class="field-group">
+            <label for="input-obs-acesso">Observação do porteiro</label>
+            <input type="text" id="input-obs-acesso" class="input" placeholder="Opcional..." />
+          </div>
+        </div>
+
+        <div class="row-inline" style="margin-top:0.35rem;">
+          <button type="button" id="btn-liberar" class="btn btn-success btn-lg" style="flex:1;">
+            ✓ Liberar Acesso
+          </button>
+          <button type="button" id="btn-negar" class="btn btn-danger btn-lg" style="flex:1;">
+            ✕ Negar Acesso
+          </button>
+          <button type="button" id="btn-limpar" class="btn btn-outline">Limpar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ÚLTIMOS REGISTROS -->
+<div class="card">
+  <div class="card-title">
+    <span>Últimos Registros na Portaria</span>
+    <a href="{% url 'portaria:historico' %}" class="btn btn-outline btn-sm">Ver histórico completo →</a>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Data/Hora</th>
+          <th>Pessoa</th>
+          <th>Tipo</th>
+          <th>Sentido</th>
+          <th>Método</th>
+          <th>Decisão</th>
+          <th>Ocorrência</th>
+        </tr>
+      </thead>
+      <tbody id="tabela-ultimos-registros">
+        {% for reg in ultimos_registros %}
+        <tr>
+          <td>{{ reg.data_hora|date:"d/m H:i:s" }}</td>
+          <td><strong>{{ reg.pessoa.nome }}</strong></td>
+          <td>{{ reg.pessoa.get_tipo_display }}</td>
+          <td>{{ reg.get_sentido_display }}</td>
+          <td>{{ reg.get_metodo_display }}</td>
+          <td>
+            <span class="badge {% if reg.decisao == 'LIBERADO' %}badge-ok{% else %}badge-danger{% endif %}">
+              {{ reg.get_decisao_display }}
+            </span>
+          </td>
+          <td>
+            {% if reg.atraso %}<span class="badge badge-warning">ATRASO</span>{% endif %}
+            {% if reg.fora_do_horario and not reg.atraso %}<span class="badge badge-warning">Fora do horário</span>{% endif %}
+            {% if reg.veiculo %}<span class="badge badge-neutral">{{ reg.veiculo.placa }}</span>{% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" style="color:var(--text-muted);">Nenhum acesso registrado ainda.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  window.PORTARIA_CONFIG = {
+    urls: {
+      identificar: "{% url 'portaria:api_identificar_rosto' %}",
+      buscar: "{% url 'portaria:api_buscar_pessoa' %}",
+      detalheBase: "/api/pessoa/",
+      registrarAcesso: "{% url 'portaria:api_registrar_acesso' %}",
+      registrarVisitante: "{% url 'portaria:api_registrar_visitante' %}",
+      criarSolicitacao: "{% url 'portaria:api_criar_solicitacao_saida' %}",
+      solicitacaoBase: "/api/solicitacao-saida/"
+    },
+    simulacaoDisponivel: {{ modo_simulacao_disponivel|yesno:"true,false" }}
+  };
+</script>
+<script src="{% static 'portaria/portaria.js' %}"></script>
+{% endblock %}

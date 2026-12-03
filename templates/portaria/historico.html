@@ -1,0 +1,123 @@
+{% extends 'base.html' %}
+
+{% block title %}Histórico de Acessos | IFNMG Face Access{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-title">
+    <span>Histórico de Acessos e Atrasos</span>
+    <a href="{% url 'portaria:exportar_historico_csv' %}?{{ request.GET.urlencode }}" class="btn btn-primary btn-sm">
+      Exportar CSV
+    </a>
+  </div>
+
+  <form method="get" class="grid-2" style="grid-template-columns:repeat(auto-fit, minmax(160px, 1fr));margin-bottom:1rem;">
+    <div class="field-group">
+      <label for="f-q">Pessoa / Matrícula / Placa</label>
+      <input type="text" id="f-q" name="q" class="input" value="{{ filtros.q }}" placeholder="Buscar..." />
+    </div>
+    <div class="field-group">
+      <label for="f-tipo">Tipo</label>
+      <select id="f-tipo" name="tipo">
+        <option value="">Todos</option>
+        {% for val, label in tipos %}
+        <option value="{{ val }}" {% if filtros.tipo == val %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field-group">
+      <label for="f-sentido">Sentido</label>
+      <select id="f-sentido" name="sentido">
+        <option value="">Todos</option>
+        <option value="ENTRADA" {% if filtros.sentido == 'ENTRADA' %}selected{% endif %}>Entrada</option>
+        <option value="SAIDA" {% if filtros.sentido == 'SAIDA' %}selected{% endif %}>Saída</option>
+      </select>
+    </div>
+    <div class="field-group">
+      <label for="f-atraso">Atraso</label>
+      <select id="f-atraso" name="atraso">
+        <option value="">Todos</option>
+        <option value="sim" {% if filtros.atraso == 'sim' %}selected{% endif %}>Somente atrasos</option>
+        <option value="nao" {% if filtros.atraso == 'nao' %}selected{% endif %}>Sem atraso</option>
+      </select>
+    </div>
+    <div class="field-group">
+      <label for="f-ini">Data inicial</label>
+      <input type="date" id="f-ini" name="data_inicio" class="input" value="{{ filtros.data_inicio }}" />
+    </div>
+    <div class="field-group">
+      <label for="f-fim">Data final</label>
+      <input type="date" id="f-fim" name="data_fim" class="input" value="{{ filtros.data_fim }}" />
+    </div>
+    <div class="field-group" style="display:flex;align-items:flex-end;gap:0.4rem;">
+      <button type="submit" class="btn btn-primary" style="flex:1;">Filtrar</button>
+      <a href="{% url 'portaria:historico' %}" class="btn btn-outline">Limpar</a>
+    </div>
+  </form>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Data/Hora</th>
+          <th>Pessoa</th>
+          <th>Tipo / Turno</th>
+          <th>Sentido</th>
+          <th>Método</th>
+          <th>Decisão</th>
+          <th>Ocorrências</th>
+          <th>Veículo / Destino</th>
+          <th>Porteiro</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for reg in page_obj %}
+        <tr>
+          <td>{{ reg.data_hora|date:"d/m/Y H:i" }}</td>
+          <td>
+            <strong>{{ reg.pessoa.nome }}</strong><br />
+            <small style="color:var(--text-muted);">{{ reg.pessoa.matricula|default:reg.pessoa.documento|default:"-" }}</small>
+          </td>
+          <td>{{ reg.pessoa.get_tipo_display }} • {{ reg.pessoa.get_turno_display }}</td>
+          <td>{{ reg.get_sentido_display }}</td>
+          <td>{{ reg.get_metodo_display }}</td>
+          <td>
+            <span class="badge {% if reg.decisao == 'LIBERADO' %}badge-ok{% else %}badge-danger{% endif %}">
+              {{ reg.get_decisao_display }}
+            </span>
+          </td>
+          <td>
+            {% if reg.atraso %}<span class="badge badge-warning">ATRASO</span>{% endif %}
+            {% if reg.fora_do_horario and not reg.atraso %}<span class="badge badge-warning">Fora do horário</span>{% endif %}
+            {% if not reg.atraso and not reg.fora_do_horario %}-{% endif %}
+          </td>
+          <td>
+            {% if reg.veiculo %}{{ reg.veiculo.placa }} ({{ reg.veiculo.modelo }})<br />{% endif %}
+            {% if reg.destino %}<small>{{ reg.destino }}</small>{% endif %}
+          </td>
+          <td>{{ reg.porteiro.username|default:"-" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="9" style="color:var(--text-muted);">Nenhum registro encontrado para os filtros informados.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if page_obj.has_other_pages %}
+  <div class="row-inline" style="justify-content:space-between;margin-top:1rem;">
+    <span style="font-size:0.85rem;color:var(--text-muted);">
+      Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}
+    </span>
+    <div class="row-inline">
+      {% if page_obj.has_previous %}
+        <a class="btn btn-outline btn-sm" href="?page={{ page_obj.previous_page_number }}&{{ request.GET.urlencode }}">Anterior</a>
+      {% endif %}
+      {% if page_obj.has_next %}
+        <a class="btn btn-outline btn-sm" href="?page={{ page_obj.next_page_number }}&{{ request.GET.urlencode }}">Próxima</a>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

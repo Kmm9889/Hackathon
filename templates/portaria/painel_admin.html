@@ -1,0 +1,204 @@
+{% extends 'base.html' %}
+
+{% block title %}Painel Administrativo | IFNMG Face Access{% endblock %}
+
+{% block content %}
+<div class="kpi-grid">
+  <div class="kpi-card">
+    <div class="kpi-value">{{ stats.pessoas_ativas }}</div>
+    <div class="kpi-label">Pessoas ativas</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-value">{{ stats.com_biometria }}</div>
+    <div class="kpi-label">Com biometria facial ativa</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-value">{{ stats.acessos_hoje }}</div>
+    <div class="kpi-label">Acessos hoje</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-value">{{ stats.atrasos_hoje }}</div>
+    <div class="kpi-label">Atrasos registrados hoje</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-value">{{ stats.visitantes_hoje }}</div>
+    <div class="kpi-label">Visitantes hoje</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-value">{{ stats.solicitacoes_pendentes }}</div>
+    <div class="kpi-label">Saídas de menores pendentes</div>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-title">
+      <span>Regras de Horário (Turnos e Modalidades)</span>
+      <a href="{% url 'admin:portaria_regraacesso_changelist' %}" class="btn btn-outline btn-sm">Gerenciar no Admin</a>
+    </div>
+    <div class="table-wrap" style="margin-bottom:1rem;">
+      <table>
+        <thead>
+          <tr>
+            <th>Regra</th>
+            <th>Entrada</th>
+            <th>Saída</th>
+            <th>Tolerância</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in regras %}
+          <tr>
+            <td><strong>{{ r.nome }}</strong></td>
+            <td>{{ r.horario_entrada_inicio|time:"H:i" }} – {{ r.horario_entrada_limite|time:"H:i" }}</td>
+            <td>{{ r.horario_saida_inicio|time:"H:i" }} – {{ r.horario_saida_fim|time:"H:i" }}</td>
+            <td>{{ r.tolerancia_minutos }} min</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <h3 style="font-size:0.95rem;margin:0 0 0.5rem;">Nova regra rápida</h3>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="acao_painel" value="nova_regra" />
+      <div class="grid-2">
+        {% for field in form_regra %}
+        <div class="field-group">
+          <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+          {{ field }}
+        </div>
+        {% endfor %}
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm">Salvar Regra</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-title">
+      <span>Solicitações de Saída (Menores)</span>
+      <a href="{% url 'admin:portaria_solicitacaosaida_changelist' %}" class="btn btn-outline btn-sm">Ver todas</a>
+    </div>
+    <div class="table-wrap" style="margin-bottom:1.2rem;">
+      <table>
+        <thead>
+          <tr>
+            <th>Aluno</th>
+            <th>Motivo</th>
+            <th>Status</th>
+            <th>Hora</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in solicitacoes %}
+          <tr>
+            <td>{{ s.aluno.nome }}</td>
+            <td>{{ s.motivo }}</td>
+            <td>
+              <span class="badge {% if s.status == 'AUTORIZADA' %}badge-ok{% elif s.status == 'PENDENTE' %}badge-warning{% else %}badge-danger{% endif %}">
+                {{ s.get_status_display }}
+              </span>
+            </td>
+            <td>{{ s.data_hora_solicitacao|date:"d/m H:i" }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="4" style="color:var(--text-muted);">Sem solicitações registradas.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card-title">
+      <span>Auditoria LGPD (Consultas Biométricas)</span>
+      <a href="{% url 'admin:portaria_logconsultabiometrica_changelist' %}" class="btn btn-outline btn-sm">Logs completos</a>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Data/Hora</th>
+            <th>Usuário</th>
+            <th>Ação</th>
+            <th>Pessoa</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for log in logs_lgpd %}
+          <tr>
+            <td>{{ log.data_hora|date:"d/m H:i" }}</td>
+            <td>{{ log.usuario.username|default:"sistema" }}</td>
+            <td>{{ log.acao }}</td>
+            <td>{{ log.pessoa.nome|default:"-" }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="4" style="color:var(--text-muted);">Sem consultas registradas.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">
+    <span>Pessoas Cadastradas & Status Biométrico (LGPD)</span>
+    <a href="{% url 'admin:portaria_pessoa_add' %}" class="btn btn-primary btn-sm">+ Nova Pessoa (Admin)</a>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Nome</th>
+          <th>Tipo / Vínculo</th>
+          <th>Turno / Modalidade</th>
+          <th>Menor</th>
+          <th>Consentimento LGPD</th>
+          <th>Biometria Facial</th>
+          <th>Ação</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in pessoas %}
+        <tr>
+          <td>
+            <strong>{{ p.nome }}</strong><br />
+            <small style="color:var(--text-muted);">{{ p.matricula|default:p.documento|default:"-" }}</small>
+          </td>
+          <td>{{ p.get_tipo_display }} • {{ p.curso|default:"-" }}</td>
+          <td>{{ p.get_turno_display }} / {{ p.get_modalidade_display }}</td>
+          <td>{% if p.menor_de_idade %}<span class="badge badge-warning">Sim ({{ p.idade }}a)</span>{% else %}Não{% endif %}</td>
+          <td>
+            {% if p.tem_consentimento_valido %}
+              <span class="badge badge-ok">Válido</span>
+            {% else %}
+              <span class="badge badge-danger">Pendente</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if p.encoding_facial %}
+              <span class="badge badge-ok">Ativa ({{ p.encoding_modelo }})</span>
+            {% elif p.foto %}
+              <span class="badge badge-warning">Foto sem encoding</span>
+            {% else %}
+              <span class="badge badge-neutral">Sem foto</span>
+            {% endif %}
+          </td>
+          <td class="row-inline">
+            <a href="{% url 'admin:portaria_pessoa_change' p.id %}" class="btn btn-outline btn-sm">Editar</a>
+            {% if p.foto and not p.encoding_facial %}
+            <form method="post" style="margin:0;">
+              {% csrf_token %}
+              <input type="hidden" name="acao_painel" value="gerar_encoding" />
+              <input type="hidden" name="pessoa_id" value="{{ p.id }}" />
+              <button type="submit" class="btn btn-primary btn-sm">Gerar Encoding</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

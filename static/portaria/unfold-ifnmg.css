@@ -1,0 +1,89 @@
+/* Ajustes visuais IFNMG no Django Unfold (verde #007a33 + acento vermelho #cc1f2f) */
+body {
+  font-family: "Segoe UI", Roboto, Inter, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+#nav-sidebar-inner {
+  border-top: 4px solid #cc1f2f;
+}
+
+.ifnmg-kpis-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.ifnmg-kpi-card {
+  background: #ffffff;
+  border: 1px solid #d1d5db;
+  border-left: 4px solid #007a33;
+  border-radius: 10px;
+  padding: 1rem 1.1rem;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+}
+
+.ifnmg-kpi-card.alerta {
+  border-left-color: #cc1f2f;
+}
+
+.ifnmg-kpi-num {
+  font-size: 1.75rem;
+  font-weight: 800;
+  color: #006128;
+  line-height: 1.1;
+}
+
+.ifnmg-kpi-card.alerta .ifnmg-kpi-num {
+  color: #cc1f2f;
+}
+
+.ifnmg-kpi-label {
+  font-size: 0.82rem;
+  color: #475569;
+  margin-top: 0.25rem;
+  font-weight: 600;
+}
+
+.ifnmg-quick-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: center;
+  justify-content: space-between;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 10px;
+  padding: 0.85rem 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.ifnmg-btn-verde {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: #007a33;
+  color: #ffffff !important;
+  padding: 0.5rem 0.95rem;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 0.88rem;
+  text-decoration: none !important;
+}
+
+.ifnmg-btn-verde:hover {
+  background: #006128;
+}
+
+.ifnmg-btn-vermelho {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: #cc1f2f;
+  color: #ffffff !important;
+  padding: 0.5rem 0.95rem;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 0.88rem;
+  text-decoration: none !important;
+}
