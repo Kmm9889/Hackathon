@@ -24,6 +24,7 @@ media/
 *.log
 logs/
 staticfiles/
+pip-report.json
 __pycache__/
 *.pyc
 *.pyo
